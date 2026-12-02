@@ -165,6 +165,9 @@ func registerSharedTools(
 			agent.Tools.Register(tools.NewMijiaTool(bridgeURL))
 			agent.Tools.Register(tools.NewXiaoAIControlTool(bridgeURL))
 		}
+		if apiBase, apiKey, ok := resolveDeepSeekBalanceConfig(cfg); ok {
+			agent.Tools.Register(tools.NewDeepSeekBalanceTool(apiBase, apiKey))
+		}
 
 		// Message tool
 		if cfg.Tools.IsToolEnabled("message") {
@@ -411,4 +414,25 @@ func registerSharedTools(
 
 		warnOnUnknownAgentToolDeclarations(agentID, agent.Workspace, agent.Definition, agent.Tools)
 	}
+}
+
+func resolveDeepSeekBalanceConfig(cfg *config.Config) (apiBase, apiKey string, ok bool) {
+	if cfg == nil {
+		return "", "", false
+	}
+	for _, m := range cfg.ModelList {
+		if m == nil {
+			continue
+		}
+		key := strings.TrimSpace(m.APIKey())
+		if key == "" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(m.Model), "deepseek") ||
+			strings.Contains(strings.ToLower(m.Provider), "deepseek") ||
+			strings.Contains(strings.ToLower(m.APIBase), "deepseek.com") {
+			return m.APIBase, key, true
+		}
+	}
+	return "", "", false
 }
