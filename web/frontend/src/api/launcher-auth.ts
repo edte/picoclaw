@@ -26,8 +26,9 @@ export async function postLauncherDashboardLogin(
 
 export type LauncherAuthStatus = {
   authenticated: boolean
-  /** true when a bcrypt password has been stored in the DB */
+  /** true when the current dashboard access mode is ready to use */
   initialized: boolean
+  password_required?: boolean
 }
 
 export async function getLauncherAuthStatus(): Promise<LauncherAuthStatus> {

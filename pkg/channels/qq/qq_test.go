@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tencent-connect/botgo/dto"
+	"github.com/tencent-connect/botgo/openapi"
 	"github.com/tencent-connect/botgo/openapi/options"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -21,6 +24,32 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/media"
 )
+
+func TestQQOpenAPIAuthScheme(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		host string
+		auth string
+		want string
+	}{
+		{"production", "api.sgroup.qq.com", "Bearer test-token", "QQBot test-token"},
+		{"sandbox", "sandbox.api.sgroup.qq.com", "Bearer test-token", "QQBot test-token"},
+		{"already correct", "api.sgroup.qq.com", "QQBot test-token", "QQBot test-token"},
+		{"other host", "example.com", "Bearer test-token", "Bearer test-token"},
+		{"missing token", "api.sgroup.qq.com", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "https://"+tc.host+"/gateway/bot", nil)
+			req.Header.Set("Authorization", tc.auth)
+			if err := openapi.DoReqFilterChains(req, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := req.Header.Get("Authorization"); got != tc.want {
+				t.Errorf("Authorization = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestHandleC2CMessage_IncludesAccountIDMetadata(t *testing.T) {
 	messageBus := bus.NewMessageBus()

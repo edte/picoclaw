@@ -1,6 +1,7 @@
 import { IconCode, IconDeviceFloppy, IconTag } from "@tabler/icons-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import { Tabs } from "radix-ui"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -15,15 +16,11 @@ import {
   setAutoStartEnabled as updateAutoStartEnabled,
   setLauncherConfig as updateLauncherConfig,
 } from "@/api/system"
-import { ConfigChangeNotice } from "@/components/config-change-notice"
 import {
   AgentDefaultsSection,
-  CronSection,
   DevicesSection,
   EvolutionSection,
-  ExecSection,
   LauncherSection,
-  MCPSection,
   RuntimeSection,
 } from "@/components/config/config-sections"
 import {
@@ -31,13 +28,11 @@ import {
   EMPTY_FORM,
   EMPTY_LAUNCHER_FORM,
   type LauncherForm,
-  type MCPServerForm,
   type TurnProfileForm,
   buildFormFromConfig,
   parseCIDRText,
   parseFloatField,
   parseIntField,
-  parseJSONObjectField,
   parseMultilineList,
 } from "@/components/config/form-model"
 import { PageHeader } from "@/components/page-header"
@@ -57,20 +52,9 @@ import { Button } from "@/components/ui/button"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
 
-function buildStringMapMergePatch(
-  next: Record<string, string>,
-  previous: Record<string, string>,
-): Record<string, string | null> {
-  const patch: Record<string, string | null> = { ...next }
-
-  for (const key of Object.keys(previous)) {
-    if (!(key in next)) {
-      patch[key] = null
-    }
-  }
-
-  return patch
-}
+const configTabs = ["device", "access", "conversation", "advanced"] as const
+const tabContentClass =
+  "min-h-0 flex-1 overflow-y-auto px-4 py-5 data-[state=inactive]:hidden md:px-8"
 
 function buildTurnProfilePatch(
   profile: TurnProfileForm,
@@ -203,7 +187,9 @@ export function ConfigPage() {
     ? t("pages.config.autostart_load_error")
     : !autoStartSupported
       ? t("pages.config.autostart_unsupported")
-      : t("pages.config.autostart_hint")
+      : autoStartStatus?.mode === "boot"
+        ? t("pages.config.autostart_boot_hint")
+        : t("pages.config.autostart_hint")
 
   const updateField = <K extends keyof CoreConfigForm>(
     key: K,
@@ -217,44 +203,6 @@ export function ConfigPage() {
     value: LauncherForm[K],
   ) => {
     setLauncherForm((prev) => ({ ...prev, [key]: value }))
-  }
-
-  const handleMCPServerAdd = () => {
-    const nextIndex = form.mcpServers.length + 1
-    const server: MCPServerForm = {
-      id: `mcp-${Date.now()}-${nextIndex}`,
-      name: "",
-      enabled: true,
-      deferredOverride: null,
-      type: "stdio",
-      url: "",
-      command: "",
-      argsText: "",
-      envText: "{}",
-      envFile: "",
-      headersText: "{}",
-    }
-    updateField("mcpServers", [...form.mcpServers, server])
-  }
-
-  const handleMCPServerRemove = (id: string) => {
-    updateField(
-      "mcpServers",
-      form.mcpServers.filter((server) => server.id !== id),
-    )
-  }
-
-  const handleMCPServerFieldChange = <K extends keyof MCPServerForm>(
-    id: string,
-    key: K,
-    value: MCPServerForm[K],
-  ) => {
-    updateField(
-      "mcpServers",
-      form.mcpServers.map((server) =>
-        server.id === id ? { ...server, [key]: value } : server,
-      ),
-    )
   }
 
   const handleTurnProfileFieldChange = <K extends keyof TurnProfileForm>(
@@ -320,17 +268,6 @@ export function ConfigPage() {
           throw new Error("Session scope is required.")
         }
 
-        if (
-          form.mcpEnabled &&
-          form.mcpDiscoveryEnabled &&
-          !form.mcpDiscoveryUseBM25 &&
-          !form.mcpDiscoveryUseRegex
-        ) {
-          throw new Error(
-            "MCP discovery requires at least one search method (BM25 or regex).",
-          )
-        }
-
         const maxTokens = parseIntField(form.maxTokens, "Max tokens", {
           min: 1,
         })
@@ -363,11 +300,6 @@ export function ConfigPage() {
           "Heartbeat interval",
           { min: 1 },
         )
-        const cronExecTimeoutMinutes = parseIntField(
-          form.cronExecTimeoutMinutes,
-          "Cron exec timeout",
-          { min: 0 },
-        )
         const evolutionMinTaskCount = parseIntField(
           form.evolutionMinTaskCount,
           "Evolution minimum task count",
@@ -378,204 +310,6 @@ export function ConfigPage() {
           "Evolution minimum success ratio",
           { min: 0.01, max: 1 },
         )
-        const mcpDiscoveryValidationEnabled =
-          form.mcpEnabled && form.mcpDiscoveryEnabled
-        const mcpDiscoveryPatch: Record<string, unknown> = {
-          enabled: form.mcpDiscoveryEnabled,
-          use_bm25: form.mcpDiscoveryUseBM25,
-          use_regex: form.mcpDiscoveryUseRegex,
-        }
-
-        if (mcpDiscoveryValidationEnabled) {
-          mcpDiscoveryPatch.ttl = parseIntField(
-            form.mcpDiscoveryTTL,
-            "MCP discovery ttl",
-            {
-              min: 1,
-            },
-          )
-          mcpDiscoveryPatch.max_search_results = parseIntField(
-            form.mcpDiscoveryMaxSearchResults,
-            "MCP discovery max search results",
-            { min: 1 },
-          )
-        }
-        const execConfigPatch: Record<string, unknown> = {
-          enabled: form.execEnabled,
-        }
-
-        let mcpServersPatch: Record<string, Record<string, unknown> | null> = {}
-        if (form.mcpEnabled) {
-          const baselineServerNames = new Set(
-            baseline.mcpServers
-              .map((server) => server.name.trim())
-              .filter((name) => name !== ""),
-          )
-
-          const normalizedServers = form.mcpServers
-            .map((server) => ({
-              ...server,
-              name: server.name.trim(),
-              url: server.url.trim(),
-              command: server.command.trim(),
-              envFile: server.envFile.trim(),
-            }))
-            .filter((server) => server.name !== "")
-
-          const serverNameCounts = new Map<string, number>()
-          for (const server of normalizedServers) {
-            serverNameCounts.set(
-              server.name,
-              (serverNameCounts.get(server.name) ?? 0) + 1,
-            )
-          }
-
-          const duplicateNames = Array.from(serverNameCounts.entries())
-            .filter(([, count]) => count > 1)
-            .map(([name]) => name)
-            .sort((a, b) => a.localeCompare(b))
-
-          if (duplicateNames.length > 0) {
-            throw new Error(
-              `MCP server names must be unique. Duplicates: ${duplicateNames.join(", ")}.`,
-            )
-          }
-
-          const currentServerNames = new Set(
-            normalizedServers.map((server) => server.name),
-          )
-
-          const removedServerEntries = Array.from(baselineServerNames)
-            .filter((name) => !currentServerNames.has(name))
-            .map((name) => [name, null] as const)
-
-          const baselineServersByName = new Map(
-            baseline.mcpServers
-              .map((server) => ({
-                ...server,
-                name: server.name.trim(),
-              }))
-              .filter((server) => server.name !== "")
-              .map((server) => [server.name, server] as const),
-          )
-
-          const upsertServerEntries = normalizedServers.map((server) => {
-            const deferredPatch = { deferred: server.deferredOverride }
-            const baselineServer = baselineServersByName.get(server.name)
-            const shouldValidateServer = server.enabled
-
-            if (server.type !== "stdio") {
-              if (shouldValidateServer && server.url === "") {
-                throw new Error(`MCP server ${server.name} requires a URL.`)
-              }
-
-              if (shouldValidateServer) {
-                try {
-                  const parsedURL = new URL(server.url)
-                  if (
-                    parsedURL.protocol !== "http:" &&
-                    parsedURL.protocol !== "https:"
-                  ) {
-                    throw new Error("invalid protocol")
-                  }
-                } catch {
-                  throw new Error(
-                    `MCP server ${server.name} requires a valid HTTP(S) URL.`,
-                  )
-                }
-              }
-
-              const baselineHeaders = baselineServer
-                ? parseJSONObjectField(
-                    baselineServer.headersText,
-                    `Saved MCP server ${server.name} headers`,
-                  )
-                : {}
-
-              return [
-                server.name,
-                {
-                  ...deferredPatch,
-                  enabled: server.enabled,
-                  type: server.type,
-                  url: server.url,
-                  headers: buildStringMapMergePatch(
-                    shouldValidateServer
-                      ? parseJSONObjectField(
-                          server.headersText,
-                          `MCP server ${server.name} headers`,
-                        )
-                      : baselineHeaders,
-                    baselineHeaders,
-                  ),
-                  command: null,
-                  args: null,
-                  env: null,
-                  env_file: null,
-                },
-              ] as const
-            }
-
-            if (shouldValidateServer && server.command === "") {
-              throw new Error(`MCP server ${server.name} requires a command.`)
-            }
-
-            const baselineEnv = baselineServer
-              ? parseJSONObjectField(
-                  baselineServer.envText,
-                  `Saved MCP server ${server.name} env`,
-                )
-              : {}
-
-            return [
-              server.name,
-              {
-                ...deferredPatch,
-                enabled: server.enabled,
-                type: "stdio",
-                command: server.command,
-                args: parseMultilineList(server.argsText),
-                env: buildStringMapMergePatch(
-                  shouldValidateServer
-                    ? parseJSONObjectField(
-                        server.envText,
-                        `MCP server ${server.name} env`,
-                      )
-                    : baselineEnv,
-                  baselineEnv,
-                ),
-                env_file: server.envFile === "" ? null : server.envFile,
-                url: null,
-                headers: null,
-              },
-            ] as const
-          })
-
-          mcpServersPatch = Object.fromEntries([
-            ...upsertServerEntries,
-            ...removedServerEntries,
-          ])
-        }
-
-        if (form.execEnabled) {
-          execConfigPatch.allow_remote = form.allowRemote
-          execConfigPatch.enable_deny_patterns = form.enableDenyPatterns
-          execConfigPatch.custom_allow_patterns = parseMultilineList(
-            form.customAllowPatternsText,
-          )
-          execConfigPatch.timeout_seconds = parseIntField(
-            form.execTimeoutSeconds,
-            "Exec timeout",
-            { min: 0 },
-          )
-
-          if (form.enableDenyPatterns) {
-            execConfigPatch.custom_deny_patterns = parseMultilineList(
-              form.customDenyPatternsText,
-            )
-          }
-        }
-
         await patchAppConfig({
           agents: {
             defaults: {
@@ -611,18 +345,6 @@ export function ConfigPage() {
             cold_path_times: parseMultilineList(
               form.evolutionColdPathTimesText,
             ),
-          },
-          tools: {
-            cron: {
-              allow_command: form.allowCommand,
-              exec_timeout_minutes: cronExecTimeoutMinutes,
-            },
-            exec: execConfigPatch,
-            mcp: {
-              enabled: form.mcpEnabled,
-              discovery: mcpDiscoveryPatch,
-              servers: mcpServersPatch,
-            },
           },
           heartbeat: {
             enabled: form.heartbeatEnabled,
@@ -705,7 +427,10 @@ export function ConfigPage() {
         queryClient.setQueryData(["system", "autostart"], status)
       }
 
-      const gateway = await refreshGatewayState({ force: true })
+      const gateway =
+        configDirty || launcherDirty
+          ? await refreshGatewayState({ force: true })
+          : undefined
       showSaveSuccessOrRestartToast(
         t,
         t("pages.config.save_success"),
@@ -750,122 +475,142 @@ export function ConfigPage() {
     </AlertDialog>
   )
 
-  const actionButtons = (
-    <div className="flex justify-end gap-2">
-      {factoryResetButton}
-      <Button
-        variant="outline"
-        onClick={handleReset}
-        disabled={!isDirty || saving}
-      >
-        {t("common.reset")}
-      </Button>
-      <Button onClick={handleSave} disabled={!isDirty || saving}>
-        <IconDeviceFloppy className="size-4" />
-        {saving ? t("common.saving") : t("common.save")}
-      </Button>
-    </div>
-  )
-
   return (
     <div className="flex h-full flex-col">
       <PageHeader
         title={t("navigation.config")}
-        titleExtra={
-          versionInfo && (
-            <Badge
-              variant="secondary"
-              className="gap-1 font-mono text-[11px] font-normal opacity-80"
-            >
-              <IconTag className="size-3 opacity-70" />
-              {versionInfo.version}
-            </Badge>
-          )
-        }
-        children={
-          <Button variant="outline" asChild>
-            <Link to="/config/raw">
-              <IconCode className="size-4" />
-              {t("pages.config.open_raw")}
-            </Link>
-          </Button>
-        }
+        className="border-border/60 border-b px-4 pt-0 md:px-6"
       />
-      <div className="flex-1 overflow-auto p-3 lg:p-6">
-        <div className="mx-auto w-full max-w-[1000px] space-y-6">
-          {isLoading ? (
-            <div className="text-muted-foreground py-6 text-sm">
-              {t("labels.loading")}
-            </div>
-          ) : error ? (
-            <div className="space-y-4">
-              <div className="text-destructive py-6 text-sm">
-                {t("pages.config.load_error")}
+      {isLoading ? (
+        <p
+          role="status"
+          className="text-muted-foreground px-4 py-6 text-sm md:px-8"
+        >
+          {t("labels.loading")}
+        </p>
+      ) : error ? (
+        <div className="space-y-4 px-4 py-6 md:px-8">
+          <p role="alert" className="text-destructive text-sm">
+            {t("pages.config.load_error")}
+          </p>
+          {factoryResetButton}
+        </div>
+      ) : (
+        <>
+          <Tabs.Root
+            defaultValue="device"
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            <div className="border-border/60 shrink-0 border-b px-4 py-3 md:px-8">
+              <div className="mx-auto w-full max-w-4xl">
+                <Tabs.List
+                  aria-label={t("navigation.config")}
+                  className="bg-muted flex w-fit flex-wrap gap-1 rounded-lg p-1"
+                >
+                  {configTabs.map((tab) => (
+                    <Tabs.Trigger
+                      key={tab}
+                      value={tab}
+                      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring data-[state=active]:bg-background data-[state=active]:text-foreground rounded-md px-3 py-1.5 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none data-[state=active]:shadow-xs"
+                    >
+                      {t("pages.config.tabs." + tab)}
+                    </Tabs.Trigger>
+                  ))}
+                </Tabs.List>
               </div>
-              <div className="flex justify-end">{factoryResetButton}</div>
             </div>
-          ) : (
-            <div className="space-y-6">
-              <LauncherSection
-                launcherForm={launcherForm}
-                onFieldChange={updateLauncherField}
-                disabled={saving || isLauncherLoading}
-              />
+            <Tabs.Content value="device" forceMount className={tabContentClass}>
+              <div className="mx-auto w-full max-w-4xl">
+                <DevicesSection
+                  form={form}
+                  onFieldChange={updateField}
+                  autoStartEnabled={autoStartEnabled}
+                  autoStartHint={autoStartHint}
+                  autoStartDisabled={
+                    isAutoStartLoading ||
+                    Boolean(autoStartError) ||
+                    !autoStartSupported ||
+                    saving
+                  }
+                  onAutoStartChange={setAutoStartEnabled}
+                />
+              </div>
+            </Tabs.Content>
+            <Tabs.Content value="access" forceMount className={tabContentClass}>
+              <div className="mx-auto w-full max-w-4xl">
+                <LauncherSection
+                  launcherForm={launcherForm}
+                  onFieldChange={updateLauncherField}
+                  disabled={saving || isLauncherLoading}
+                />
+              </div>
+            </Tabs.Content>
+            <Tabs.Content
+              value="conversation"
+              forceMount
+              className={tabContentClass}
+            >
+              <div className="mx-auto w-full max-w-4xl space-y-4">
+                <RuntimeSection form={form} onFieldChange={updateField} />
+                <AgentDefaultsSection
+                  form={form}
+                  onFieldChange={updateField}
+                  onTurnProfileFieldChange={handleTurnProfileFieldChange}
+                />
+              </div>
+            </Tabs.Content>
+            <Tabs.Content
+              value="advanced"
+              forceMount
+              className={tabContentClass}
+            >
+              <div className="mx-auto w-full max-w-4xl space-y-3">
+                <EvolutionSection form={form} onFieldChange={updateField} />
+                <div className="border-border/60 flex flex-wrap items-center gap-2 border-t pt-4">
+                  {versionInfo && (
+                    <Badge
+                      variant="secondary"
+                      className="mr-auto gap-1 font-mono"
+                    >
+                      <IconTag className="size-3" />
+                      {versionInfo.version}
+                    </Badge>
+                  )}
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to="/config/raw">
+                      <IconCode />
+                      {t("pages.config.open_raw")}
+                    </Link>
+                  </Button>
+                  {factoryResetButton}
+                </div>
+              </div>
+            </Tabs.Content>
+          </Tabs.Root>
 
-              <AgentDefaultsSection
-                form={form}
-                onFieldChange={updateField}
-                onTurnProfileFieldChange={handleTurnProfileFieldChange}
-              />
-
-              <RuntimeSection form={form} onFieldChange={updateField} />
-
-              <EvolutionSection form={form} onFieldChange={updateField} />
-
-              <MCPSection
-                form={form}
-                onFieldChange={updateField}
-                onAddServer={handleMCPServerAdd}
-                onRemoveServer={handleMCPServerRemove}
-                onServerFieldChange={handleMCPServerFieldChange}
-              />
-
-              <ExecSection form={form} onFieldChange={updateField} />
-
-              <CronSection form={form} onFieldChange={updateField} />
-
-              <DevicesSection
-                form={form}
-                onFieldChange={updateField}
-                autoStartEnabled={autoStartEnabled}
-                autoStartHint={autoStartHint}
-                autoStartDisabled={
-                  isAutoStartLoading ||
-                  Boolean(autoStartError) ||
-                  !autoStartSupported ||
-                  saving
-                }
-                onAutoStartChange={setAutoStartEnabled}
-              />
-
-              {!isDirty && actionButtons}
+          <footer className="bg-background border-border/60 shrink-0 border-t px-4 py-3 md:px-8">
+            <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-2">
+              {isDirty && (
+                <p role="status" className="text-muted-foreground text-sm">
+                  {t("pages.config.unsaved_changes")}
+                </p>
+              )}
+              <div className="ml-auto flex shrink-0 gap-2">
+                <Button
+                  variant="outline"
+                  onClick={handleReset}
+                  disabled={!isDirty || saving}
+                >
+                  {t("pages.config.undo_changes")}
+                </Button>
+                <Button onClick={handleSave} disabled={!isDirty || saving}>
+                  <IconDeviceFloppy className="size-4" />
+                  {saving ? t("common.saving") : t("common.save")}
+                </Button>
+              </div>
             </div>
-          )}
-        </div>
-      </div>
-      {isDirty && (
-        <div className="border-border/70 bg-background/95 supports-backdrop-filter:bg-background/80 shrink-0 border-t px-3 py-3 shadow-[0_-12px_30px_rgba(15,23,42,0.10)] backdrop-blur lg:px-6">
-          <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex-1">
-              <ConfigChangeNotice
-                kind="save"
-                title={t("common.saveChangesTitle")}
-                description={t("pages.config.unsaved_changes")}
-              />
-            </div>
-            {actionButtons}
-          </div>
-        </div>
+          </footer>
+        </>
       )}
     </div>
   )

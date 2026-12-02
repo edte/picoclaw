@@ -3,6 +3,7 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   useRef,
 } from "react"
 import { useTranslation } from "react-i18next"
@@ -42,6 +43,7 @@ interface ChatComposerProps {
   canSend: boolean
   isDragActive: boolean
   contextUsage?: ContextUsage
+  modelControl?: ReactNode
 }
 
 export function ChatComposer({
@@ -61,11 +63,11 @@ export function ChatComposer({
   canSend,
   isDragActive,
   contextUsage,
+  modelControl,
 }: ChatComposerProps) {
   const { t } = useTranslation()
   const canInput = inputDisabledReason === null
   const composingRef = useRef(false)
-  const hasInput = input.trim().length > 0
   const disabledMessage =
     inputDisabledReason === null
       ? null
@@ -91,8 +93,11 @@ export function ChatComposer({
   }
 
   return (
-    <div className="before:bg-background pointer-events-none relative z-10 -mt-[24px] shrink-0 [scrollbar-gutter:stable] overflow-y-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:top-[24px] before:bottom-0 before:content-[''] md:px-8 md:pb-8 lg:px-24 xl:px-48">
-      <div className="pointer-events-auto mx-auto flex max-w-[1000px] flex-col items-end">
+    <div
+      data-slot="chat-composer"
+      className="bg-background shrink-0 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-8 md:pb-5"
+    >
+      <div className="mx-auto w-full max-w-3xl">
         <div
           className={cn(
             "bg-card border-border/60 relative flex w-full flex-col rounded-2xl border p-3 shadow-sm transition-colors",
@@ -150,16 +155,17 @@ export function ChatComposer({
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
             disabled={!canInput}
-            title={disabledMessage || undefined}
+            aria-label={t("chat.placeholder")}
+            title={disabledMessage ?? t("chat.composeHint")}
             className={cn(
-              "placeholder:text-muted-foreground/50 max-h-[200px] min-h-[64px] resize-none border-0 bg-transparent px-2 py-1 text-[15px] shadow-none transition-colors focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent",
+              "placeholder:text-muted-foreground max-h-[200px] min-h-10 resize-none border-0 bg-transparent px-2 py-1 text-[15px] shadow-none focus-visible:outline-none",
               !canInput && "cursor-not-allowed",
             )}
             minRows={1}
             maxRows={8}
           />
 
-          <div className="mt-2 flex items-center justify-between px-1">
+          <div className="mt-1 flex items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-1">
               <Button
                 type="button"
@@ -175,7 +181,8 @@ export function ChatComposer({
               </Button>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              {modelControl}
               {contextUsage && (
                 <ContextUsageRing
                   usage={contextUsage}
@@ -198,18 +205,6 @@ export function ChatComposer({
               ) : null}
             </div>
           </div>
-        </div>
-
-        <div
-          aria-hidden={!hasInput}
-          className={cn(
-            "border-border/50 bg-muted/55 text-muted-foreground mt-2 inline-flex items-center rounded-md border px-3 py-1 text-[11px] shadow-sm transition-all duration-200 dark:bg-muted/45",
-            hasInput
-              ? "translate-y-0 opacity-100"
-              : "pointer-events-none -translate-y-1 opacity-0",
-          )}
-        >
-          {t("chat.composeHint")}
         </div>
       </div>
     </div>

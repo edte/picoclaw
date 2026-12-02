@@ -65,7 +65,16 @@ func (h *Handler) gatewayProxyURL() *url.URL {
 		if cfg.Gateway.Port != 0 {
 			port = cfg.Gateway.Port
 		}
-		bindHost = h.effectiveGatewayBindHost(cfg)
+		bindHost = strings.TrimSpace(cfg.Gateway.Host)
+		if override := h.gatewayHostOverride(); override != "" {
+			bindHost = override
+			// A gateway started separately may not use the launcher override.
+			gateway.mu.Lock()
+			if running := gateway.pidData; running != nil && strings.TrimSpace(running.Host) != "" {
+				bindHost = running.Host
+			}
+			gateway.mu.Unlock()
+		}
 	}
 
 	return &url.URL{

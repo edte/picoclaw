@@ -1,6 +1,7 @@
 import { IconLoader2, IconPlus } from "@tabler/icons-react"
 import { useTranslation } from "react-i18next"
 
+import { MarketplaceDialog } from "@/components/agent/hub/marketplace-dialog"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 
@@ -13,7 +14,13 @@ import { SkillsList } from "./skills-list"
 import { Stats } from "./stats"
 import { useSkillsPage } from "./use-skills-page"
 
-export function SkillsPage() {
+export function SkillsPage({
+  marketplaceOpen,
+  onMarketplaceOpenChange,
+}: {
+  marketplaceOpen: boolean
+  onMarketplaceOpenChange: (open: boolean) => void
+}) {
   const { t } = useTranslation()
   const {
     searchQuery,
@@ -69,6 +76,10 @@ export function SkillsPage() {
               accept=".md,.zip,text/markdown,text/plain,application/zip,application/x-zip-compressed"
               className="hidden"
               onChange={handleImportFileChange}
+            />
+            <MarketplaceDialog
+              open={marketplaceOpen}
+              onOpenChange={onMarketplaceOpenChange}
             />
             <Button
               variant="outline"

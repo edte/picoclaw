@@ -1,7 +1,9 @@
-import { IconLoader2 } from "@tabler/icons-react"
+import { IconArrowLeft, IconLoader2 } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
 import { PageHeader } from "@/components/page-header"
+import { Button } from "@/components/ui/button"
 import { useCredentialsPage } from "@/hooks/use-credentials-page"
 
 import { AnthropicCredentialCard } from "./anthropic-credential-card"
@@ -42,10 +44,20 @@ export function CredentialsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title={t("navigation.credentials")} />
+      <PageHeader
+        title={t("navigation.credentials")}
+        className="border-border/60 border-b px-4 pt-0 md:px-6"
+      >
+        <Button asChild variant="ghost" size="sm">
+          <Link to="/models">
+            <IconArrowLeft />
+            {t("credentials.backToModels")}
+          </Link>
+        </Button>
+      </PageHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6">
-        <div className="pt-2">
+        <div className="pt-5">
           <p className="text-muted-foreground text-sm">
             {t("credentials.description")}
           </p>

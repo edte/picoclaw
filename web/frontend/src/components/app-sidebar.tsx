@@ -1,259 +1,160 @@
-import { IconChevronRight } from "@tabler/icons-react"
 import {
+  IconArrowLeft,
   IconAtom,
-  IconChevronsDown,
-  IconChevronsUp,
-  IconKey,
+  IconChevronRight,
   IconListDetails,
-  IconMessageCircle,
-  IconSearch,
+  IconNotebook,
+  IconPlug,
+  IconServer,
   IconSettings,
   IconSparkles,
   IconTools,
 } from "@tabler/icons-react"
 import { Link, useRouterState } from "@tanstack/react-router"
-import * as React from "react"
+import type { ComponentProps } from "react"
 import { useTranslation } from "react-i18next"
 
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
+import { ChatSessionList } from "@/components/chat/chat-session-list"
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
+  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { useSidebarChannels } from "@/hooks/use-sidebar-channels"
 
-interface NavItem {
-  title: string
-  url: string
-  icon: React.ComponentType<{ className?: string }>
-  translateTitle?: boolean
-}
-
-interface NavGroup {
-  label: string
-  defaultOpen: boolean
-  items: NavItem[]
-  isChannelsGroup?: boolean
-}
-
-const baseNavGroups: Omit<NavGroup, "items">[] = [
+const settingsGroups = [
   {
-    label: "navigation.chat",
-    defaultOpen: true,
+    label: "navigation.conversation_settings",
+    items: [
+      {
+        title: "navigation.rules_and_memory",
+        to: "/agent/settings",
+        icon: IconNotebook,
+      },
+      { title: "navigation.models", to: "/models", icon: IconAtom },
+      { title: "navigation.channels_group", to: "/channels", icon: IconPlug },
+    ],
   },
   {
-    label: "navigation.model_group",
-    defaultOpen: true,
+    label: "navigation.extensions",
+    items: [
+      { title: "navigation.skills", to: "/agent/skills", icon: IconSparkles },
+      { title: "navigation.mcp", to: "/agent/mcp", icon: IconServer },
+      { title: "navigation.tools", to: "/agent/tools", icon: IconTools },
+    ],
   },
   {
-    label: "navigation.agent_group",
-    defaultOpen: true,
+    label: "navigation.device_management",
+    items: [
+      { title: "navigation.config", to: "/config", icon: IconSettings },
+      { title: "navigation.logs", to: "/logs", icon: IconListDetails },
+    ],
   },
-  {
-    label: "navigation.services",
-    defaultOpen: true,
-  },
-]
+] as const
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const routerState = useRouterState()
-  const { i18n, t } = useTranslation()
+export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
+  const { t } = useTranslation()
   const { isMobile, setOpenMobile } = useSidebar()
-  const currentPath = routerState.location.pathname
-  const {
-    channelItems,
-    hasMoreChannels,
-    showAllChannels,
-    toggleShowAllChannels,
-  } = useSidebarChannels({
-    language: (i18n.resolvedLanguage ?? i18n.language ?? "").toLowerCase(),
-    t,
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
   })
+  const isChat = pathname === "/"
 
-  const handleNavItemClick = React.useCallback(() => {
-    if (isMobile) {
-      setOpenMobile(false)
-    }
-  }, [isMobile, setOpenMobile])
-
-  const navGroups: NavGroup[] = React.useMemo(() => {
-    return [
-      {
-        ...baseNavGroups[0],
-        items: [
-          {
-            title: "navigation.chat",
-            url: "/",
-            icon: IconMessageCircle,
-            translateTitle: true,
-          },
-        ],
-      },
-      {
-        ...baseNavGroups[1],
-        items: [
-          {
-            title: "navigation.models",
-            url: "/models",
-            icon: IconAtom,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.credentials",
-            url: "/credentials",
-            icon: IconKey,
-            translateTitle: true,
-          },
-        ],
-      },
-      {
-        label: "navigation.channels_group",
-        defaultOpen: true,
-        items: channelItems.map((item) => ({
-          title: item.title,
-          url: item.url,
-          icon: item.icon,
-          translateTitle: false,
-        })),
-        isChannelsGroup: true,
-      },
-      {
-        ...baseNavGroups[2],
-        items: [
-          {
-            title: "navigation.hub",
-            url: "/agent/hub",
-            icon: IconSearch,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.skills",
-            url: "/agent/skills",
-            icon: IconSparkles,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.tools",
-            url: "/agent/tools",
-            icon: IconTools,
-            translateTitle: true,
-          },
-        ],
-      },
-      {
-        ...baseNavGroups[3],
-        items: [
-          {
-            title: "navigation.config",
-            url: "/config",
-            icon: IconSettings,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.logs",
-            url: "/logs",
-            icon: IconListDetails,
-            translateTitle: true,
-          },
-        ],
-      },
-    ]
-  }, [channelItems])
+  const closeMobileSidebar = () => {
+    if (isMobile) setOpenMobile(false)
+  }
 
   return (
     <Sidebar
       {...props}
-      className="bg-background border-r-border/20 border-r pt-3"
+      className="bg-sidebar border-border/60 inset-y-14 bottom-0 h-auto border-r"
     >
-      <SidebarContent className="bg-background">
-        {navGroups.map((group) => (
-          <Collapsible
-            key={group.label}
-            defaultOpen={group.defaultOpen}
-            className="group/collapsible mb-1"
-          >
-            <SidebarGroup className="px-2 py-0">
-              <SidebarGroupLabel asChild>
-                <CollapsibleTrigger className="hover:bg-muted/60 flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 transition-colors">
-                  <span>{t(group.label)}</span>
-                  <IconChevronRight className="size-3.5 opacity-50 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-                </CollapsibleTrigger>
-              </SidebarGroupLabel>
-              <CollapsibleContent>
-                <SidebarGroupContent className="pt-1">
-                  <SidebarMenu>
-                    {group.items.map((item) => {
-                      const isActive =
-                        currentPath === item.url ||
-                        (item.url !== "/" &&
-                          currentPath.startsWith(`${item.url}/`))
-                      return (
-                        <SidebarMenuItem key={item.title}>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive}
-                            onClick={handleNavItemClick}
-                            data-tour={
-                              item.url === "/models" ? "models-nav" : undefined
-                            }
-                            className={`h-9 px-3 ${isActive ? "bg-accent/80 text-foreground font-medium" : "text-muted-foreground hover:bg-muted/60"}`}
-                          >
-                            <Link to={item.url}>
-                              <item.icon
-                                className={`size-4 ${isActive ? "opacity-100" : "opacity-60"}`}
-                              />
-                              <span
-                                className={
-                                  isActive ? "opacity-100" : "opacity-80"
-                                }
-                              >
-                                {item.translateTitle === false
-                                  ? item.title
-                                  : t(item.title)}
-                              </span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      )
-                    })}
-                    {group.isChannelsGroup && hasMoreChannels && (
-                      <SidebarMenuItem key="channels-more-toggle">
-                        <SidebarMenuButton
-                          onClick={toggleShowAllChannels}
-                          className="text-muted-foreground hover:bg-muted/60 h-9 px-3"
-                        >
-                          {showAllChannels ? (
-                            <IconChevronsUp className="size-4 opacity-60" />
-                          ) : (
-                            <IconChevronsDown className="size-4 opacity-60" />
-                          )}
-                          <span className="opacity-80">
-                            {showAllChannels
-                              ? t("navigation.show_less_channels")
-                              : t("navigation.show_more_channels")}
-                          </span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    )}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </CollapsibleContent>
-            </SidebarGroup>
-          </Collapsible>
-        ))}
-      </SidebarContent>
+      {isChat ? (
+        <>
+          <SidebarContent className="gap-0 overflow-hidden">
+            <ChatSessionList onNavigate={closeMobileSidebar} />
+          </SidebarContent>
+          <SidebarFooter className="border-border/60 border-t">
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  className="text-muted-foreground h-9 gap-2.5 px-2.5"
+                  data-tour="models-nav"
+                >
+                  <Link to="/agent/settings" onClick={closeMobileSidebar}>
+                    <IconSettings />
+                    <span className="flex-1">{t("navigation.settings")}</span>
+                    <IconChevronRight className="opacity-60" />
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarFooter>
+        </>
+      ) : (
+        <>
+          <SidebarHeader className="border-border/60 border-b p-2.5">
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  className="text-muted-foreground h-9 gap-2.5 px-2.5"
+                >
+                  <Link to="/" onClick={closeMobileSidebar}>
+                    <IconArrowLeft />
+                    <span>{t("navigation.back_to_chat")}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarHeader>
+          <SidebarContent>
+            <nav aria-label={t("navigation.settings")} className="px-1 pt-2">
+              {settingsGroups.map((group) => (
+                <SidebarGroup key={group.label}>
+                  <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel>
+                  <SidebarGroupContent>
+                    <SidebarMenu className="gap-0.5">
+                      {group.items.map((item) => {
+                        const active =
+                          pathname === item.to ||
+                          pathname.startsWith(item.to + "/") ||
+                          (item.to === "/models" && pathname === "/credentials")
+                        return (
+                          <SidebarMenuItem key={item.to}>
+                            <SidebarMenuButton
+                              asChild
+                              isActive={active}
+                              className="text-muted-foreground h-9 gap-2.5 px-2.5"
+                              data-tour={
+                                item.to === "/models" ? "models-nav" : undefined
+                              }
+                            >
+                              <Link to={item.to} onClick={closeMobileSidebar}>
+                                <item.icon />
+                                <span>{t(item.title)}</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )
+                      })}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
+              ))}
+            </nav>
+          </SidebarContent>
+        </>
+      )}
       <SidebarRail />
     </Sidebar>
   )

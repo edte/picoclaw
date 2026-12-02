@@ -7,11 +7,17 @@ import { TourGuide } from "@/components/tour/tour-guide"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
-export function AppLayout({ children }: { children: ReactNode }) {
+export function AppLayout({
+  children,
+  showLogout,
+}: {
+  children: ReactNode
+  showLogout: boolean
+}) {
   return (
     <TooltipProvider>
       <SidebarProvider className="flex h-dvh flex-col overflow-hidden">
-        <AppHeader />
+        <AppHeader showLogout={showLogout} />
 
         <div className="flex flex-1 overflow-hidden">
           <AppSidebar />

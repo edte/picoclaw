@@ -17,7 +17,7 @@ import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
 import { ToolStatusBadge } from "./tool-status-badge"
-import type { GroupedTools, ToolStatusFilter } from "./types"
+import type { GroupedTools, ToolStatusFilter, ToolsPageTab } from "./types"
 
 interface ToolLibraryTabProps {
   allTools: ToolSupportItem[]
@@ -30,7 +30,7 @@ interface ToolLibraryTabProps {
   pendingToolName: string | null
   onSearchQueryChange: (value: string) => void
   onStatusFilterChange: (value: ToolStatusFilter) => void
-  onOpenWebSearchSettings: () => void
+  onOpenSettings: (tab: ToolsPageTab) => void
   onToggleTool: (name: string, enabled: boolean) => void
 }
 
@@ -45,7 +45,7 @@ export function ToolLibraryTab({
   pendingToolName,
   onSearchQueryChange,
   onStatusFilterChange,
-  onOpenWebSearchSettings,
+  onOpenSettings,
   onToggleTool,
 }: ToolLibraryTabProps) {
   const { t } = useTranslation()
@@ -134,7 +134,7 @@ export function ToolLibraryTab({
                     key={tool.name}
                     tool={tool}
                     isPending={pendingToolName === tool.name}
-                    onOpenWebSearchSettings={onOpenWebSearchSettings}
+                    onOpenSettings={onOpenSettings}
                     onToggleTool={onToggleTool}
                   />
                 ))}
@@ -150,12 +150,12 @@ export function ToolLibraryTab({
 function ToolCard({
   tool,
   isPending,
-  onOpenWebSearchSettings,
+  onOpenSettings,
   onToggleTool,
 }: {
   tool: ToolSupportItem
   isPending: boolean
-  onOpenWebSearchSettings: () => void
+  onOpenSettings: (tab: ToolsPageTab) => void
   onToggleTool: (name: string, enabled: boolean) => void
 }) {
   const { t } = useTranslation()
@@ -166,7 +166,12 @@ function ToolCard({
   const isToggledOn = tool.status !== "disabled"
   const isDisabled = tool.status === "disabled"
   const isBlocked = tool.status === "blocked"
-  const isWebSearchTool = tool.name === "web_search"
+  const settingsTab =
+    tool.name === "web_search"
+      ? "web-search"
+      : tool.name === "exec" || tool.name === "cron"
+        ? "commands"
+        : null
 
   return (
     <Card
@@ -187,15 +192,17 @@ function ToolCard({
             <ToolStatusBadge status={tool.status} />
           </div>
           <div className="flex h-8 shrink-0 items-center gap-2">
-            {isWebSearchTool && (
+            {settingsTab && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={onOpenWebSearchSettings}
+                onClick={() => onOpenSettings(settingsTab)}
                 className="text-muted-foreground hover:text-foreground hover:bg-muted/60 size-8 rounded-lg"
                 aria-label={t(
-                  "pages.agent.tools.web_search.open_settings",
+                  settingsTab === "commands"
+                    ? "pages.agent.tools.open_command_settings"
+                    : "pages.agent.tools.web_search.open_settings",
                   "Open Settings",
                 )}
               >

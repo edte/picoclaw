@@ -33,11 +33,12 @@ export function ModelSelector({
     <Select value={defaultModelName} onValueChange={onValueChange}>
       <SelectTrigger
         size="sm"
-        className="text-muted-foreground hover:text-foreground focus-visible:border-input h-8 max-w-[160px] min-w-[80px] bg-transparent shadow-none focus-visible:ring-0 sm:max-w-[220px]"
+        aria-label={t("navigation.models")}
+        className="text-muted-foreground hover:bg-accent hover:text-foreground h-8 max-w-[180px] min-w-0 border-transparent bg-transparent shadow-none sm:max-w-[220px]"
       >
         <SelectValue placeholder={t("chat.noModel")} />
       </SelectTrigger>
-      <SelectContent position="popper" align="start">
+      <SelectContent position="popper" side="top" align="end">
         {apiKeyModels.length > 0 && (
           <SelectGroup>
             <SelectLabel>{t("chat.modelGroup.apikey")}</SelectLabel>

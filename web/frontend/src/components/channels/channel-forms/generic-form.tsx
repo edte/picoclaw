@@ -98,7 +98,8 @@ export function GenericForm({
     (config.streaming !== undefined || supportsStreaming) &&
     !hiddenFieldSet.has("streaming")
 
-  const rawFields = Object.keys(config).filter(
+  const fieldKeys = new Set([...requiredKeys, ...Object.keys(config)])
+  const rawFields = [...fieldKeys].filter(
     (k) =>
       !k.startsWith("_") &&
       !SKIP_FIELDS.has(k) &&

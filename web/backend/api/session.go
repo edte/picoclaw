@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/messageutil"
@@ -44,6 +45,7 @@ type sessionListItem struct {
 	MessageCount int    `json:"message_count"`
 	Created      string `json:"created"`
 	Updated      string `json:"updated"`
+	Archived     bool   `json:"archived,omitempty"`
 }
 
 type sessionChatMessage struct {
@@ -824,13 +826,6 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := os.ReadDir(dir); err != nil {
-		// Directory doesn't exist yet = no sessions
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode([]sessionListItem{})
-		return
-	}
-
 	items := []sessionListItem{}
 	seen := make(map[string]struct{})
 
@@ -857,6 +852,20 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 			seen[ref.ID] = struct{}{}
 			items = append(items, buildSessionListItem(ref.ID, sess, toolFeedbackMaxArgsLength))
 		}
+	}
+
+	archive, err := h.readVoiceArchive()
+	if err != nil {
+		logger.ErrorCF("history", "Could not read archived voice history", map[string]any{"error": err})
+	}
+	for date, sess := range archive {
+		if isEmptySession(sess) {
+			continue
+		}
+		item := buildSessionListItem(archivedVoiceSessionPrefix+date, sess, toolFeedbackMaxArgsLength)
+		item.Title = date
+		item.Archived = true
+		items = append(items, item)
 	}
 
 	// Sort by updated descending (most recent first)
@@ -904,6 +913,11 @@ func (h *Handler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.HasPrefix(sessionID, archivedVoiceSessionPrefix) {
+		h.handleGetArchivedVoiceSession(w, sessionID)
+		return
+	}
+
 	dir, toolFeedbackMaxArgsLength, err := h.sessionRuntimeSettings()
 	if err != nil {
 		http.Error(w, "failed to resolve sessions directory", http.StatusInternalServerError)
@@ -938,6 +952,10 @@ func (h *Handler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	writeSessionDetail(w, sessionID, sess, toolFeedbackMaxArgsLength)
+}
+
+func writeSessionDetail(w http.ResponseWriter, sessionID string, sess sessionFile, toolFeedbackMaxArgsLength int) {
 	for i := range sess.Messages {
 		if sess.Messages[i].CreatedAt == nil {
 			sess.Messages[i].CreatedAt = &sess.Updated
@@ -962,6 +980,11 @@ func (h *Handler) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 	if sessionID == "" {
 		http.Error(w, "missing session id", http.StatusBadRequest)
+		return
+	}
+
+	if strings.HasPrefix(sessionID, archivedVoiceSessionPrefix) {
+		http.Error(w, "archived voice history is read-only", http.StatusMethodNotAllowed)
 		return
 	}
 

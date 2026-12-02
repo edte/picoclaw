@@ -4,7 +4,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
 import { type UIEvent, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -23,9 +22,8 @@ import { buildUnavailableToolMessages } from "./tool-support"
 
 const MARKET_SEARCH_LIMIT = 20
 
-export function useHubMarketplace() {
+export function useHubMarketplace(open: boolean) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const isLoadMoreLockedRef = useRef(false)
 
@@ -35,10 +33,12 @@ export function useHubMarketplace() {
   const { data: skillsData } = useQuery({
     queryKey: ["skills"],
     queryFn: getSkills,
+    enabled: open,
   })
-  const { data: toolsData } = useQuery({
+  const { data: toolsData, isPending: isToolsLoading } = useQuery({
     queryKey: ["tools"],
     queryFn: getTools,
+    enabled: open,
   })
 
   const findSkillsTool = toolsData?.tools.find(
@@ -50,7 +50,7 @@ export function useHubMarketplace() {
   const canSearchMarketplace = findSkillsTool?.status === "enabled"
   const canInstallFromMarketplace = installSkillTool?.status === "enabled"
   const hasSubmittedQuery = submittedMarketQuery.trim() !== ""
-  const isMarketSearchActive = canSearchMarketplace && hasSubmittedQuery
+  const isMarketSearchActive = open && canSearchMarketplace && hasSubmittedQuery
 
   const {
     data: marketSearchData,
@@ -153,10 +153,6 @@ export function useHubMarketplace() {
     })
   }
 
-  const handleViewInstalled = () => {
-    void navigate({ to: "/agent/skills" })
-  }
-
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     if (
       !isMarketSearchActive ||
@@ -200,10 +196,10 @@ export function useHubMarketplace() {
     hasSubmittedQuery,
     isMarketSearchInitialLoading,
     isMarketSearchLoadingMore,
+    isToolsLoading,
     setMarketQuery,
     handleSearchSubmit,
     handleInstall,
-    handleViewInstalled,
     handleScroll,
     getInstalledSkill,
     isInstallPending,

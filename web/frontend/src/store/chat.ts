@@ -1,6 +1,7 @@
 import { atom, getDefaultStore } from "jotai"
 import { atomWithStorage } from "jotai/utils"
 
+import type { SessionSummary } from "@/api/sessions"
 import {
   ASSISTANT_DETAIL_VISIBILITY_STORAGE_KEY,
   type AssistantDetailVisibility,
@@ -84,6 +85,7 @@ const DEFAULT_CHAT_STATE: ChatStoreState = {
 }
 
 export const chatAtom = atom<ChatStoreState>(DEFAULT_CHAT_STATE)
+export const activeVoiceArchiveAtom = atom<SessionSummary | null>(null)
 export const assistantDetailVisibilityAtom =
   atomWithStorage<AssistantDetailVisibility>(
     ASSISTANT_DETAIL_VISIBILITY_STORAGE_KEY,

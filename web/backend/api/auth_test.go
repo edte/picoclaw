@@ -362,3 +362,36 @@ func TestLauncherAuthLogoutRejectsTrailingJSON(t *testing.T) {
 		t.Fatalf("want 400 got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestLauncherAuthPasswordless(t *testing.T) {
+	mux := http.NewServeMux()
+	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{Passwordless: true})
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/auth/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var body launcherAuthStatusResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if !body.Initialized || !body.Authenticated || body.PasswordRequired || rec.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("unexpected passwordless status: %+v", body)
+	}
+
+	for _, path := range []string{"/launcher-login", "/launcher-setup", "/launcher-auto-login"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+			t.Errorf("%s: status = %d, location = %q", path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	for _, path := range []string{"/api/auth/login", "/api/auth/logout", "/api/auth/setup"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`)))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want %d", path, rec.Code, http.StatusNotFound)
+		}
+	}
+}

@@ -3,7 +3,9 @@ import {
   IconLoader2,
   IconPlus,
   IconStar,
+  IconUserCircle,
 } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -27,8 +29,8 @@ import {
   getCanonicalProviderKey,
   getProviderCatalogMap,
 } from "./provider-registry"
-import { ProviderSection } from "./provider-section"
 import type { ProviderCatalogEntry } from "./provider-registry"
+import { ProviderSection } from "./provider-section"
 
 interface ProviderGroup {
   key: string
@@ -41,9 +43,9 @@ interface ProviderGroup {
 export function ModelsPage() {
   const { t } = useTranslation()
   const [models, setModels] = useState<ModelInfo[]>([])
-  const [providerOptions, setProviderOptions] = useState<
-    ModelProviderOption[]
-  >([])
+  const [providerOptions, setProviderOptions] = useState<ModelProviderOption[]>(
+    [],
+  )
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState("")
 
@@ -104,7 +106,13 @@ export function ModelsPage() {
 
   const grouped: Record<
     string,
-    { provider: Pick<ProviderCatalogEntry, "key" | "label" | "iconSlug" | "domain">; models: ModelInfo[] }
+    {
+      provider: Pick<
+        ProviderCatalogEntry,
+        "key" | "label" | "iconSlug" | "domain"
+      >
+      models: ModelInfo[]
+    }
   > = {}
   for (const model of models) {
     const providerKey = getCanonicalProviderKey(model.provider, providerOptions)
@@ -189,9 +197,17 @@ export function ModelsPage() {
               <span>{t("models.noDefaultHintSuffix")}</span>
             </div>
           )}
-          <p className="text-muted-foreground mt-1 text-sm">
-            {t("models.description")}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="text-muted-foreground flex-1 text-sm">
+              {t("models.description")}
+            </p>
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/credentials">
+                <IconUserCircle />
+                {t("navigation.credentials")}
+              </Link>
+            </Button>
+          </div>
           {!loading && providerOptions.length === 0 && (
             <p className="text-muted-foreground mt-1 text-sm">
               {t("models.providerCatalogUnavailable")}

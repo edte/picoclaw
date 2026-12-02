@@ -12,6 +12,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/netbind"
+	ppid "github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 )
 
@@ -112,6 +113,33 @@ func TestGatewayProxyURLUsesConfiguredHost(t *testing.T) {
 
 	if got := h.gatewayProxyURL().String(); got != "http://192.168.1.10:18791" {
 		t.Fatalf("gatewayProxyURL() = %q, want %q", got, "http://192.168.1.10:18791")
+	}
+}
+
+func TestGatewayProxyURLUsesRunningHostOverLauncherOverride(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	h := NewHandler(configPath)
+	h.SetServerBindHost("192.168.31.1", true)
+
+	cfg := config.DefaultConfig()
+	cfg.Gateway.Host = "127.0.0.1"
+	cfg.Gateway.Port = 18791
+	if err := config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig() error = %v", err)
+	}
+
+	gateway.mu.Lock()
+	previous := gateway.pidData
+	gateway.pidData = &ppid.PidFileData{Host: "127.0.0.1", Port: 18790}
+	gateway.mu.Unlock()
+	t.Cleanup(func() {
+		gateway.mu.Lock()
+		gateway.pidData = previous
+		gateway.mu.Unlock()
+	})
+
+	if got := h.gatewayProxyURL().String(); got != "http://127.0.0.1:18791" {
+		t.Fatalf("gatewayProxyURL() = %q, want %q", got, "http://127.0.0.1:18791")
 	}
 }
 

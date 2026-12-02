@@ -1,4 +1,4 @@
-import { IconPlus, IconTrash } from "@tabler/icons-react"
+import { IconChevronDown, IconPlus, IconTrash } from "@tabler/icons-react"
 import { useState } from "react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
@@ -44,23 +44,53 @@ type UpdateLauncherField = <K extends keyof LauncherForm>(
 interface ConfigSectionCardProps {
   title: string
   description?: string
+  collapsible?: boolean
   children: ReactNode
 }
 
 function ConfigSectionCard({
   title,
   description,
+  collapsible = false,
   children,
 }: ConfigSectionCardProps) {
+  const content = (
+    <CardContent className="pt-0">
+      <div className="divide-border/70 divide-y">{children}</div>
+    </CardContent>
+  )
+
+  if (collapsible) {
+    return (
+      <Card size="sm" className="data-[size=sm]:py-0">
+        <details className="group">
+          <summary className="hover:bg-muted/50 focus-visible:ring-ring flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3.5 font-medium focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+            <span>{title}</span>
+            <IconChevronDown
+              aria-hidden
+              className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="border-border border-t">
+            {description && (
+              <CardDescription className="px-4 pt-3">
+                {description}
+              </CardDescription>
+            )}
+            {content}
+          </div>
+        </details>
+      </Card>
+    )
+  }
+
   return (
     <Card size="sm">
       <CardHeader className="border-border border-b">
         <CardTitle>{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
       </CardHeader>
-      <CardContent className="pt-0">
-        <div className="divide-border/70 divide-y">{children}</div>
-      </CardContent>
+      {content}
     </Card>
   )
 }
@@ -113,7 +143,7 @@ export function AgentDefaultsSection({
   )
 
   return (
-    <ConfigSectionCard title={t("pages.config.sections.agent")}>
+    <ConfigSectionCard title={t("pages.config.sections.agent")} collapsible>
       <Field
         label={t("pages.config.workspace")}
         hint={t("pages.config.workspace_hint")}
@@ -375,13 +405,6 @@ interface ExecSectionProps {
 interface MCPSectionProps {
   form: CoreConfigForm
   onFieldChange: UpdateCoreField
-  onAddServer: () => void
-  onRemoveServer: (id: string) => void
-  onServerFieldChange: <K extends keyof MCPServerForm>(
-    id: string,
-    key: K,
-    value: MCPServerForm[K],
-  ) => void
 }
 
 interface EvolutionSectionProps {
@@ -399,6 +422,7 @@ export function EvolutionSection({
     <ConfigSectionCard
       title={t("pages.config.sections.evolution")}
       description={t("pages.config.evolution_section_hint")}
+      collapsible
     >
       <SwitchCardField
         label={t("pages.config.evolution_enabled")}
@@ -530,20 +554,49 @@ export function EvolutionSection({
   )
 }
 
-export function MCPSection({
-  form,
-  onFieldChange,
-  onAddServer,
-  onRemoveServer,
-  onServerFieldChange,
-}: MCPSectionProps) {
+export function MCPSection({ form, onFieldChange }: MCPSectionProps) {
   const { t } = useTranslation()
 
+  const handleMCPServerAdd = () => {
+    const nextIndex = form.mcpServers.length + 1
+    const server: MCPServerForm = {
+      id: `mcp-${Date.now()}-${nextIndex}`,
+      name: "",
+      enabled: true,
+      deferredOverride: null,
+      type: "stdio",
+      url: "",
+      command: "",
+      argsText: "",
+      envText: "{}",
+      envFile: "",
+      headersText: "{}",
+    }
+    onFieldChange("mcpServers", [...form.mcpServers, server])
+  }
+
+  const handleMCPServerRemove = (id: string) => {
+    onFieldChange(
+      "mcpServers",
+      form.mcpServers.filter((server) => server.id !== id),
+    )
+  }
+
+  const handleMCPServerFieldChange = <K extends keyof MCPServerForm>(
+    id: string,
+    key: K,
+    value: MCPServerForm[K],
+  ) => {
+    onFieldChange(
+      "mcpServers",
+      form.mcpServers.map((server) =>
+        server.id === id ? { ...server, [key]: value } : server,
+      ),
+    )
+  }
+
   return (
-    <ConfigSectionCard
-      title={t("pages.config.sections.mcp")}
-      description={t("pages.config.mcp_section_hint")}
-    >
+    <ConfigSectionCard title={t("pages.agent.mcp.connection_settings")}>
       <SwitchCardField
         label={t("pages.config.mcp_enabled")}
         hint={t("pages.config.mcp_enabled_hint")}
@@ -647,7 +700,7 @@ export function MCPSection({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => onRemoveServer(server.id)}
+                      onClick={() => handleMCPServerRemove(server.id)}
                     >
                       <IconTrash className="size-4" />
                       {t("pages.config.mcp_server_remove")}
@@ -662,14 +715,18 @@ export function MCPSection({
                       )}
                       aria-label={t("pages.config.mcp_server_name_placeholder")}
                       onChange={(e) =>
-                        onServerFieldChange(server.id, "name", e.target.value)
+                        handleMCPServerFieldChange(
+                          server.id,
+                          "name",
+                          e.target.value,
+                        )
                       }
                     />
 
                     <Select
                       value={server.type}
                       onValueChange={(value) =>
-                        onServerFieldChange(
+                        handleMCPServerFieldChange(
                           server.id,
                           "type",
                           value as MCPServerType,
@@ -693,7 +750,11 @@ export function MCPSection({
                       layout="setting-row"
                       checked={server.enabled}
                       onCheckedChange={(checked) =>
-                        onServerFieldChange(server.id, "enabled", checked)
+                        handleMCPServerFieldChange(
+                          server.id,
+                          "enabled",
+                          checked,
+                        )
                       }
                     />
 
@@ -706,7 +767,7 @@ export function MCPSection({
                             : "eager"
                       }
                       onValueChange={(value) =>
-                        onServerFieldChange(
+                        handleMCPServerFieldChange(
                           server.id,
                           "deferredOverride",
                           value === "inherit" ? null : value === "deferred",
@@ -747,7 +808,11 @@ export function MCPSection({
                           "pages.config.mcp_server_url_placeholder",
                         )}
                         onChange={(e) =>
-                          onServerFieldChange(server.id, "url", e.target.value)
+                          handleMCPServerFieldChange(
+                            server.id,
+                            "url",
+                            e.target.value,
+                          )
                         }
                       />
                       <Textarea
@@ -760,7 +825,7 @@ export function MCPSection({
                         )}
                         className="min-h-[88px] font-mono text-xs"
                         onChange={(e) =>
-                          onServerFieldChange(
+                          handleMCPServerFieldChange(
                             server.id,
                             "headersText",
                             e.target.value,
@@ -779,7 +844,7 @@ export function MCPSection({
                           "pages.config.mcp_server_command_placeholder",
                         )}
                         onChange={(e) =>
-                          onServerFieldChange(
+                          handleMCPServerFieldChange(
                             server.id,
                             "command",
                             e.target.value,
@@ -795,7 +860,7 @@ export function MCPSection({
                           "pages.config.mcp_server_env_file_placeholder",
                         )}
                         onChange={(e) =>
-                          onServerFieldChange(
+                          handleMCPServerFieldChange(
                             server.id,
                             "envFile",
                             e.target.value,
@@ -812,7 +877,7 @@ export function MCPSection({
                         )}
                         className="min-h-[88px] font-mono text-xs"
                         onChange={(e) =>
-                          onServerFieldChange(
+                          handleMCPServerFieldChange(
                             server.id,
                             "argsText",
                             e.target.value,
@@ -829,7 +894,7 @@ export function MCPSection({
                         )}
                         className="min-h-[88px] font-mono text-xs"
                         onChange={(e) =>
-                          onServerFieldChange(
+                          handleMCPServerFieldChange(
                             server.id,
                             "envText",
                             e.target.value,
@@ -842,7 +907,11 @@ export function MCPSection({
               ))}
 
               <div>
-                <Button type="button" variant="outline" onClick={onAddServer}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleMCPServerAdd}
+                >
                   <IconPlus className="size-4" />
                   {t("pages.config.mcp_server_add")}
                 </Button>
@@ -909,7 +978,7 @@ export function ExecSection({ form, onFieldChange }: ExecSectionProps) {
   }
 
   return (
-    <ConfigSectionCard title={t("pages.config.sections.exec")}>
+    <ConfigSectionCard title={t("pages.agent.tools.command_permissions")}>
       <SwitchCardField
         label={t("pages.config.exec_enabled")}
         hint={t("pages.config.exec_enabled_hint")}
@@ -1120,7 +1189,7 @@ export function CronSection({ form, onFieldChange }: CronSectionProps) {
   const { t } = useTranslation()
 
   return (
-    <ConfigSectionCard title={t("pages.config.sections.cron")}>
+    <ConfigSectionCard title={t("pages.agent.tools.scheduled_commands")}>
       <SwitchCardField
         label={t("pages.config.allow_shell_execution")}
         hint={t("pages.config.allow_shell_execution_hint")}

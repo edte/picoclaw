@@ -1,9 +1,6 @@
-import {
-  Navigate,
-  Outlet,
-  createFileRoute,
-  useRouterState,
-} from "@tanstack/react-router"
+import { Outlet, createFileRoute, useRouterState } from "@tanstack/react-router"
+
+import { ChannelOverviewPage } from "@/components/channels/channel-overview-page"
 
 export const Route = createFileRoute("/channels")({
   component: ChannelsLayout,
@@ -14,8 +11,8 @@ function ChannelsLayout() {
     select: (state) => state.location.pathname,
   })
 
-  if (pathname === "/channels") {
-    return <Navigate to="/channels/$name" params={{ name: "pico" }} />
+  if (pathname === "/channels" || pathname === "/channels/") {
+    return <ChannelOverviewPage />
   }
 
   return <Outlet />

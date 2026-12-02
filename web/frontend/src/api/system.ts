@@ -4,6 +4,7 @@ export interface AutoStartStatus {
   enabled: boolean
   supported: boolean
   platform: string
+  mode?: "boot"
   message?: string
 }
 

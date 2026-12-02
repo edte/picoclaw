@@ -24,6 +24,11 @@ const tabs: Array<{
     translationKey: "pages.agent.tools.web_search.title",
     defaultLabel: "Web Search",
   },
+  {
+    key: "commands",
+    translationKey: "pages.config.sections.exec",
+    defaultLabel: "Run Commands",
+  },
 ]
 
 export function ToolsTabs({ activeTab, onChange }: ToolsTabsProps) {
@@ -31,14 +36,15 @@ export function ToolsTabs({ activeTab, onChange }: ToolsTabsProps) {
 
   return (
     <div className="border-border/60 border-b px-6 pt-2">
-      <div className="flex gap-8">
+      <div className="flex gap-6 overflow-x-auto">
         {tabs.map((tab) => (
           <button
             key={tab.key}
             type="button"
             onClick={() => onChange(tab.key)}
+            aria-pressed={activeTab === tab.key}
             className={cn(
-              "hover:text-foreground relative cursor-pointer pb-4 text-[14px] font-medium transition-colors outline-none",
+              "hover:text-foreground relative cursor-pointer pb-4 text-[14px] font-medium whitespace-nowrap transition-colors outline-none",
               activeTab === tab.key
                 ? "text-foreground"
                 : "text-muted-foreground",

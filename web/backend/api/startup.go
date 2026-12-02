@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	autoStartEntryName = "PicoClawLauncher"
-	launchAgentLabel   = "io.picoclaw.launcher"
+	autoStartEntryName     = "PicoClawLauncher"
+	launchAgentLabel       = "io.picoclaw.launcher"
+	bootAutoStartMarkerEnv = "PICOCLAW_LAUNCHER_BOOT_MARKER"
 )
 
 type autoStartRequest struct {
@@ -26,6 +27,7 @@ type autoStartResponse struct {
 	Enabled   bool   `json:"enabled"`
 	Supported bool   `json:"supported"`
 	Platform  string `json:"platform"`
+	Mode      string `json:"mode,omitempty"`
 	Message   string `json:"message,omitempty"`
 }
 
@@ -37,19 +39,14 @@ func (h *Handler) registerStartupRoutes(mux *http.ServeMux) {
 }
 
 func (h *Handler) handleGetAutoStart(w http.ResponseWriter, r *http.Request) {
-	enabled, supported, message, err := h.getAutoStartStatus()
+	status, err := h.getAutoStartStatus()
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to read startup setting: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(autoStartResponse{
-		Enabled:   enabled,
-		Supported: supported,
-		Platform:  runtime.GOOS,
-		Message:   message,
-	})
+	json.NewEncoder(w).Encode(status)
 }
 
 func (h *Handler) handleSetAutoStart(w http.ResponseWriter, r *http.Request) {
@@ -68,19 +65,14 @@ func (h *Handler) handleSetAutoStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	enabled, supported, message, err := h.getAutoStartStatus()
+	status, err := h.getAutoStartStatus()
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to verify startup setting: %v", err), http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(autoStartResponse{
-		Enabled:   enabled,
-		Supported: supported,
-		Platform:  runtime.GOOS,
-		Message:   message,
-	})
+	json.NewEncoder(w).Encode(status)
 }
 
 func (h *Handler) resolveLaunchCommand() (string, []string, error) {
@@ -100,23 +92,48 @@ func (h *Handler) resolveLaunchCommand() (string, []string, error) {
 	return exePath, args, nil
 }
 
-func (h *Handler) getAutoStartStatus() (enabled bool, supported bool, message string, err error) {
+func (h *Handler) getAutoStartStatus() (autoStartResponse, error) {
+	status := autoStartResponse{
+		Supported: true,
+		Platform:  runtime.GOOS,
+		Message:   "Changes apply on next login.",
+	}
+	if marker := os.Getenv(bootAutoStartMarkerEnv); filepath.IsAbs(marker) {
+		status.Mode = "boot"
+		status.Message = "Changes apply on the next router boot."
+		enabled, err := fileExists(marker)
+		status.Enabled = enabled
+		return status, err
+	}
+	if isOpenWrt() {
+		status.Supported = false
+		status.Message = "Boot startup is managed by the router."
+		return status, nil
+	}
+
+	var err error
 	switch runtime.GOOS {
 	case "darwin":
-		exists, err := fileExists(macLaunchAgentPath())
-		return exists, true, "Changes apply on next login.", err
+		status.Enabled, err = fileExists(macLaunchAgentPath())
 	case "linux":
-		exists, err := fileExists(linuxAutoStartPath())
-		return exists, true, "Changes apply on next login.", err
+		status.Enabled, err = fileExists(linuxAutoStartPath())
 	case "windows":
-		exists, err := windowsRunKeyExists()
-		return exists, true, "Changes apply on next login.", err
+		status.Enabled, err = windowsRunKeyExists()
 	default:
-		return false, false, "Current platform does not support launch at login.", nil
+		status.Supported = false
+		status.Message = "Current platform does not support launch at login."
 	}
+	return status, err
 }
 
 func (h *Handler) setAutoStart(enabled bool) error {
+	if marker := os.Getenv(bootAutoStartMarkerEnv); filepath.IsAbs(marker) {
+		return setBootAutoStart(marker, enabled)
+	}
+	if isOpenWrt() {
+		return errAutoStartUnsupported
+	}
+
 	exePath, args, err := h.resolveLaunchCommand()
 	if err != nil {
 		return err
@@ -132,6 +149,31 @@ func (h *Handler) setAutoStart(enabled bool) error {
 	default:
 		return errAutoStartUnsupported
 	}
+}
+
+func isOpenWrt() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	exists, _ := fileExists("/etc/openwrt_release")
+	return exists
+}
+
+func setBootAutoStart(marker string, enabled bool) error {
+	if enabled {
+		file, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return file.Close()
+	}
+	if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func fileExists(path string) (bool, error) {

@@ -20,6 +20,7 @@ type Handler struct {
 	serverAllowLocalhostBypass bool
 	serverTrustedProxyCIDRs    []string
 	debug                      bool
+	workspaceMu                sync.Mutex
 	oauthMu                    sync.Mutex
 	oauthFlows                 map[string]*oauthFlow
 	oauthState                 map[string]string
@@ -75,6 +76,8 @@ func (h *Handler) SetDebug(debug bool) {
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Config CRUD
 	h.registerConfigRoutes(mux)
+	mux.HandleFunc("GET /api/workspace/settings/{id}", h.handleWorkspaceSetting)
+	mux.HandleFunc("PUT /api/workspace/settings/{id}", h.handleWorkspaceSetting)
 
 	// Pico Channel (WebSocket chat)
 	h.registerPicoRoutes(mux)

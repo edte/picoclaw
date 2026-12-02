@@ -1,12 +1,70 @@
 package api
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 )
+
+func TestBootAutoStartRoutes(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, ".start-on-boot")
+	t.Setenv(bootAutoStartMarkerEnv, marker)
+	mux := http.NewServeMux()
+	NewHandler(filepath.Join(dir, "config.json")).registerStartupRoutes(mux)
+
+	for _, step := range []struct {
+		name    string
+		method  string
+		body    string
+		enabled bool
+	}{
+		{name: "initial", method: http.MethodGet},
+		{name: "enable", method: http.MethodPut, body: `{"enabled":true}`, enabled: true},
+		{name: "enable again", method: http.MethodPut, body: `{"enabled":true}`, enabled: true},
+		{name: "read enabled", method: http.MethodGet, enabled: true},
+		{name: "disable", method: http.MethodPut, body: `{"enabled":false}`},
+		{name: "disable again", method: http.MethodPut, body: `{"enabled":false}`},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			mux.ServeHTTP(res, httptest.NewRequest(step.method, "/api/system/autostart", strings.NewReader(step.body)))
+			if res.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", res.Code, res.Body)
+			}
+			var status autoStartResponse
+			if err := json.Unmarshal(res.Body.Bytes(), &status); err != nil {
+				t.Fatal(err)
+			}
+			if !status.Supported || status.Mode != "boot" || status.Enabled != step.enabled {
+				t.Fatalf("status = %+v, want boot mode with enabled = %v", status, step.enabled)
+			}
+			_, err := os.Stat(marker)
+			if step.enabled && err != nil || !step.enabled && !os.IsNotExist(err) {
+				t.Fatalf("marker stat error = %v, enabled = %v", err, step.enabled)
+			}
+		})
+	}
+}
+
+func TestBootAutoStartReportsWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(bootAutoStartMarkerEnv, filepath.Join(dir, "missing", ".start-on-boot"))
+	mux := http.NewServeMux()
+	NewHandler(filepath.Join(dir, "config.json")).registerStartupRoutes(mux)
+
+	res := httptest.NewRecorder()
+	mux.ServeHTTP(res, httptest.NewRequest(http.MethodPut, "/api/system/autostart", strings.NewReader(`{"enabled":true}`)))
+	if res.Code != http.StatusInternalServerError || !strings.Contains(res.Body.String(), "Failed to update startup setting") {
+		t.Fatalf("status = %d, body = %s", res.Code, res.Body)
+	}
+}
 
 func TestResolveLaunchCommandUsesConfigFileDefaults(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")

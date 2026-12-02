@@ -3,17 +3,39 @@
     "chat": "Chat",
     "model_group": "Models",
     "models": "Models",
-    "credentials": "Credentials",
+    "credentials": "Model accounts",
+    "rules_and_memory": "Rules & Memory",
+    "settings": "Settings",
+    "back_to_chat": "Back to chat",
+    "conversation_settings": "Chat settings",
+    "extensions": "Extensions",
+    "device_management": "Device management",
     "agent_group": "Agent",
-    "hub": "Hub",
     "skills": "Skills",
+    "mcp": "MCP",
     "tools": "Tools",
     "services": "Services",
     "channels_group": "Channels",
     "show_more_channels": "More",
     "show_less_channels": "Less",
-    "config": "Config",
-    "logs": "Logs"
+    "config": "Runtime settings",
+    "logs": "Runtime logs"
+  },
+  "workspaceSettings": {
+    "files": {
+      "soul": "Voice and style",
+      "agent": "Rules",
+      "user": "My preferences",
+      "memory": "Long-term memory"
+    },
+    "loadError": "Couldn't open this file.",
+    "saveError": "Couldn't save this file.",
+    "conflict": "This file was updated elsewhere. Copy your draft before reloading the latest version.",
+    "tooLarge": "This file must be 1 MiB or smaller.",
+    "reload": "Reload file",
+    "saved": "Saved",
+    "unsaved": "Unsaved changes",
+    "discardDraft": "Discard unsaved changes?"
   },
   "launcherLogin": {
     "title": "Sign in",
@@ -80,11 +102,17 @@
     "disableCodeWrap": "Disable wrap",
     "expandCode": "Expand code",
     "collapseCode": "Collapse code",
-    "history": "History",
+    "voiceArchiveTitle": "Speaker history · {{date}}",
+    "voiceArchiveDescription": "Read-only archive",
+    "voiceArchiveAssistant": "Alice",
+    "sessions": "Conversations",
     "noHistory": "No chat history yet",
     "historyLoadFailed": "Failed to load chat history",
     "historyOpenFailed": "Failed to open this chat history",
-    "loadingMore": "Loading more...",
+    "loadMore": "Load more",
+    "retry": "Retry",
+    "sessionActions": "Actions for {{title}}",
+    "sessionDeleteFailed": "Failed to delete the conversation",
     "deleteSession": "Delete session",
     "messagesCount": "{{count}} messages",
     "noModel": "Select model",
@@ -167,8 +195,9 @@
     "version_unknown": "Unknown"
   },
   "credentials": {
-    "description": "Manage OAuth and token-based credentials for supported providers.",
-    "loading": "Loading credentials...",
+    "description": "Sign in to a supported model provider or enter a login token from that provider. Configure API keys in Models.",
+    "backToModels": "Back to models",
+    "loading": "Loading model accounts...",
     "providers": {
       "openai": {
         "description": "Supports browser OAuth, device code, and token login."
@@ -493,6 +522,14 @@
       "secretPlaceholder": "Enter secret",
       "secretHintSet": "A value is already set. Leave blank to keep it unchanged."
     },
+    "overview": {
+      "description": "Configure how PicoClaw sends and receives messages on the web, QQ, WeChat, and other apps.",
+      "enabled": "Enabled",
+      "available": "Other channels",
+      "empty": "No channels are available to configure.",
+      "retry": "Retry",
+      "back": "Back to channels"
+    },
     "page": {
       "notFound": "Channel \"{{name}}\" is not supported.",
       "saveSuccess": "Channel configuration saved.",
@@ -572,7 +609,8 @@
       }
     },
     "validation": {
-      "requiredField": "This field is required."
+      "requiredField": "This field is required.",
+      "reviewRequiredFields": "Fill in the marked fields before saving."
     },
     "mqtt": {
       "protocolTitle": "Protocol Reference",
@@ -625,6 +663,7 @@
         "dropzone_active": "Release to import this skill",
         "dropzone_release": "The skill will be normalized and saved into the workspace skills directory.",
         "marketplace_title": "Discover Skills",
+        "marketplace_open": "Find & install",
         "marketplace_description": "Search the skill registries and install useful skills into this workspace",
         "marketplace_search_placeholder": "Search for capabilities like github, docker, database...",
         "marketplace_search_action": "Search",
@@ -680,6 +719,9 @@
           "cannotInstall": "Cannot install: related tool is not enabled"
         }
       },
+      "mcp": {
+        "connection_settings": "Connection settings"
+      },
       "tools": {
         "search_placeholder": "Search tools...",
         "no_results": "No tools match your criteria.",
@@ -694,6 +736,9 @@
         "disable_success": "Tool disabled.",
         "toggle_error": "Failed to update tool state.",
         "library_title": "Tool Library",
+        "command_permissions": "Command permissions",
+        "scheduled_commands": "Scheduled commands",
+        "open_command_settings": "Open command settings",
         "library_description": "Browse and manage the toolset available to your AI agents.",
         "web_search": {
           "title": "Web Search",
@@ -830,6 +875,7 @@
       "monitor_usb_hint": "Watch USB plug/unplug events when devices are enabled.",
       "autostart_label": "Launch at Login",
       "autostart_hint": "Start PicoClaw Web automatically when you log in.",
+      "autostart_boot_hint": "Start PicoClaw Web when the router boots and its USB storage is ready.",
       "autostart_unsupported": "Launch at login is not supported on this platform.",
       "autostart_load_error": "Failed to load launch-at-login status.",
       "server_port": "Service Port",
@@ -906,15 +952,21 @@
       "mcp_server_args_placeholder": "Args, one per line",
       "mcp_server_env_placeholder": "Environment JSON object",
       "mcp_server_headers_placeholder": "Headers JSON object",
+      "tabs": {
+        "device": "Device",
+        "access": "Web access",
+        "conversation": "Sessions",
+        "advanced": "Advanced"
+      },
       "sections": {
-        "agent": "Agent",
-        "runtime": "Runtime",
+        "agent": "Workspace and context",
+        "runtime": "Sessions and heartbeat",
         "evolution": "Evolution",
         "mcp": "MCP",
         "exec": "Run Commands",
         "cron": "Cron Tasks",
-        "launcher": "Launcher",
-        "devices": "Devices"
+        "launcher": "Dashboard access",
+        "devices": "Device and startup"
       },
       "open_raw": "Raw Config",
       "back_to_visual": "Visual Config",
@@ -925,6 +977,7 @@
       "reset_confirm_title": "Reset Changes",
       "reset_confirm_desc": "Are you sure you want to reset your unsaved changes back to the last saved state?",
       "reset_success": "Changes have been reset to the last saved state.",
+      "undo_changes": "Discard edits",
       "invalid_json": "Invalid JSON format.",
       "format_success": "JSON formatted successfully.",
       "format_error": "Invalid JSON format.",
@@ -954,7 +1007,7 @@
     },
     "models": {
       "title": "Configure Models",
-      "description": "Click the \"Models\" menu on the left to configure API keys for AI providers. Only configured models can be used for chat."
+      "description": "Open Models in Settings to configure your chat models and API keys."
     },
     "gateway": {
       "title": "Start Gateway",

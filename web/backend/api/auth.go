@@ -22,6 +22,7 @@ type PasswordStore interface {
 
 // LauncherAuthRouteOpts configures dashboard auth handlers.
 type LauncherAuthRouteOpts struct {
+	Passwordless  bool
 	SessionCookie string
 	SecureCookie  func(*http.Request) bool
 	// PasswordStore enables password login. It must be non-nil for auth to work.
@@ -42,12 +43,29 @@ type launcherAuthSetupBody struct {
 }
 
 type launcherAuthStatusResponse struct {
-	Authenticated bool `json:"authenticated"`
-	Initialized   bool `json:"initialized"`
+	Authenticated    bool `json:"authenticated"`
+	Initialized      bool `json:"initialized"`
+	PasswordRequired bool `json:"password_required"`
 }
 
 // RegisterLauncherAuthRoutes registers /api/auth/login|logout|status|setup.
 func RegisterLauncherAuthRoutes(mux *http.ServeMux, opts LauncherAuthRouteOpts) {
+	if opts.Passwordless {
+		mux.HandleFunc("GET /api/auth/status", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(launcherAuthStatusResponse{Authenticated: true, Initialized: true})
+		})
+		for _, path := range []string{
+			"/launcher-login",
+			middleware.LauncherDashboardSetupPath,
+			middleware.LauncherDashboardLocalAutoLoginPath,
+		} {
+			mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, "/", http.StatusSeeOther)
+			})
+		}
+		return
+	}
 	secure := opts.SecureCookie
 	if secure == nil {
 		secure = middleware.DefaultLauncherDashboardSecureCookie
@@ -177,8 +195,9 @@ func (h *launcherAuthHandlers) handleStatus(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	resp := launcherAuthStatusResponse{
-		Authenticated: authed,
-		Initialized:   initialized,
+		Authenticated:    authed,
+		Initialized:      initialized,
+		PasswordRequired: true,
 	}
 	enc, err := json.Marshal(resp)
 	if err != nil {

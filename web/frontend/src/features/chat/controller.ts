@@ -382,7 +382,7 @@ export function sendChatMessage({
 
 export async function switchChatSession(sessionId: string) {
   if (sessionId === activeSessionIdRef) {
-    return
+    return true
   }
 
   try {
@@ -401,9 +401,11 @@ export async function switchChatSession(sessionId: string) {
       shouldMaintainConnection = true
       await connectChat()
     }
+    return true
   } catch (error) {
     console.error("Failed to load session history:", error)
     toast.error(i18n.t("chat.historyOpenFailed"))
+    return false
   }
 }
 

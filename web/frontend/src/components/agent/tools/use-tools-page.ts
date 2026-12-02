@@ -68,6 +68,7 @@ export function useToolsPage() {
         gateway?.restartRequired === true,
       )
       void queryClient.invalidateQueries({ queryKey: ["tools"] })
+      void queryClient.invalidateQueries({ queryKey: ["config"], exact: true })
     },
     onError: (error) => {
       toast.error(

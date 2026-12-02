@@ -1,5 +1,5 @@
-import { IconPlus } from "@tabler/icons-react"
-import { useAtom } from "jotai"
+import { IconAdjustmentsHorizontal } from "@tabler/icons-react"
+import { useAtom, useAtomValue } from "jotai"
 import {
   type ChangeEvent,
   type ClipboardEvent,
@@ -10,6 +10,7 @@ import {
 } from "react"
 import { useTranslation } from "react-i18next"
 
+import { ArchivedVoiceThread } from "@/components/chat/archived-voice-thread"
 import { AssistantMessage } from "@/components/chat/assistant-message"
 import {
   ChatComposer,
@@ -17,18 +18,17 @@ import {
 } from "@/components/chat/chat-composer"
 import { ChatEmptyState } from "@/components/chat/chat-empty-state"
 import { ModelSelector } from "@/components/chat/model-selector"
-import { SessionHistoryMenu } from "@/components/chat/session-history-menu"
 import { TypingIndicator } from "@/components/chat/typing-indicator"
 import { UserMessage } from "@/components/chat/user-message"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   CHAT_IMAGE_ACCEPT,
   buildChatImageAttachments,
@@ -38,11 +38,11 @@ import {
 import { useChatModels } from "@/hooks/use-chat-models"
 import { useGateway } from "@/hooks/use-gateway"
 import { usePicoChat } from "@/hooks/use-pico-chat"
-import { useSessionHistory } from "@/hooks/use-session-history"
 import type { AssistantDetailVisibility } from "@/store/chat"
 import type { ConnectionState } from "@/store/chat"
 import type { ChatAttachment } from "@/store/chat"
 import {
+  activeVoiceArchiveAtom,
   assistantDetailVisibilityAtom,
   shouldShowAssistantMessage,
 } from "@/store/chat"
@@ -105,11 +105,13 @@ export function ChatPage() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepthRef = useRef(0)
+  const displayedSessionRef = useRef<string | null>(null)
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [hasScrolled, setHasScrolled] = useState(false)
   const [input, setInput] = useState("")
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
   const [isDragActive, setIsDragActive] = useState(false)
+  const archive = useAtomValue(activeVoiceArchiveAtom)
   const [assistantDetailVisibility, setAssistantDetailVisibility] = useAtom(
     assistantDetailVisibilityAtom,
   )
@@ -134,8 +136,6 @@ export function ChatPage() {
     activeSessionId,
     contextUsage,
     sendMessage,
-    switchSession,
-    newChat,
   } = usePicoChat()
 
   const { state: gwState } = useGateway()
@@ -157,19 +157,6 @@ export function ChatPage() {
   })
   const canInput = inputDisabledReason === null
 
-  const {
-    sessions,
-    hasMore,
-    loadError,
-    loadErrorMessage,
-    observerRef,
-    loadSessions,
-    handleDeleteSession,
-  } = useSessionHistory({
-    activeSessionId,
-    onDeletedActiveSession: newChat,
-  })
-
   const syncScrollState = (element: HTMLDivElement) => {
     const { clientHeight, scrollHeight, scrollTop } = element
     setHasScrolled(scrollTop > 0)
@@ -182,12 +169,15 @@ export function ChatPage() {
 
   useEffect(() => {
     if (scrollRef.current) {
-      if (isAtBottom) {
+      if (isAtBottom || displayedSessionRef.current !== activeSessionId) {
         scrollRef.current.scrollTop = scrollRef.current.scrollHeight
       }
       syncScrollState(scrollRef.current)
+      displayedSessionRef.current = activeSessionId
+    } else {
+      displayedSessionRef.current = null
     }
-  }, [messages, isTyping, isAtBottom])
+  }, [activeSessionId, archive, messages, isTyping, isAtBottom])
 
   const handleSend = () => {
     if ((!input.trim() && attachments.length === 0) || !canInput) return
@@ -308,85 +298,70 @@ export function ChatPage() {
   const canSubmit =
     canInput && (Boolean(input.trim()) || attachments.length > 0)
 
-  return (
-    <div className="bg-background/95 flex h-full flex-col">
-      <PageHeader
-        title={t("navigation.chat")}
-        className={`transition-shadow ${
-          hasScrolled ? "shadow-xs" : "shadow-none"
-        }`}
-        titleExtra={
-          hasAvailableModels && (
-            <ModelSelector
-              defaultModelName={defaultModelName}
-              apiKeyModels={apiKeyModels}
-              oauthModels={oauthModels}
-              localModels={localModels}
-              onValueChange={handleSetDefault}
-            />
-          )
-        }
-      >
-        <div className="border-border/60 hidden items-center gap-2 rounded-lg border px-3 py-1.5 sm:flex">
-          <span className="text-muted-foreground text-sm">
-            {t("chat.showAssistantDetails")}
-          </span>
-          <Select
-            value={assistantDetailVisibility}
-            onValueChange={(value) =>
-              setAssistantDetailVisibility(value as AssistantDetailVisibility)
-            }
-          >
-            <SelectTrigger
-              size="sm"
-              aria-label={t("chat.showAssistantDetails")}
-              className="text-muted-foreground hover:text-foreground focus-visible:border-input h-8 min-w-[104px] bg-transparent shadow-none focus-visible:ring-0"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              {assistantDetailVisibilityOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+  const chatTitle = messages
+    .find((message) => message.role === "user" && message.content.trim())
+    ?.content.trim()
+    .split(/\r?\n/, 1)[0]
+  const headerClass = "border-border/60 border-b px-4 pt-0 md:px-6"
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={newChat}
-          className="h-9 gap-2"
+  if (archive) {
+    return (
+      <div className="bg-background flex h-full flex-col">
+        <PageHeader
+          title={t("chat.voiceArchiveTitle", { date: archive.title })}
+          className={headerClass}
         >
-          <IconPlus className="size-4" />
-          <span className="hidden sm:inline">{t("chat.newChat")}</span>
-        </Button>
+          <span className="text-muted-foreground text-xs">
+            {t("chat.voiceArchiveDescription")}
+          </span>
+        </PageHeader>
+        <ArchivedVoiceThread key={archive.id} session={archive} />
+      </div>
+    )
+  }
 
-        <SessionHistoryMenu
-          sessions={sessions}
-          activeSessionId={activeSessionId}
-          hasMore={hasMore}
-          loadError={loadError}
-          loadErrorMessage={loadErrorMessage}
-          observerRef={observerRef}
-          onOpenChange={(open) => {
-            if (open) {
-              void loadSessions(true)
-            }
-          }}
-          onSwitchSession={switchSession}
-          onDeleteSession={handleDeleteSession}
-        />
+  return (
+    <div className="bg-background flex h-full flex-col">
+      <PageHeader
+        title={chatTitle || t("chat.newChat")}
+        className={headerClass + (hasScrolled ? " shadow-xs" : "")}
+      >
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground"
+              aria-label={t("chat.showAssistantDetails")}
+              title={t("chat.showAssistantDetails")}
+            >
+              <IconAdjustmentsHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-36">
+            <DropdownMenuRadioGroup
+              value={assistantDetailVisibility}
+              onValueChange={(value) =>
+                setAssistantDetailVisibility(value as AssistantDetailVisibility)
+              }
+            >
+              {assistantDetailVisibilityOptions.map((option) => (
+                <DropdownMenuRadioItem key={option.value} value={option.value}>
+                  {option.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </PageHeader>
 
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-4 py-6 md:px-8 lg:px-24 xl:px-48"
+        data-slot="chat-transcript"
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8"
       >
-        <div className="mx-auto flex w-full max-w-250 flex-col gap-8 pb-8">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 pb-3">
           {messages.length === 0 && !isTyping && (
             <ChatEmptyState
               hasAvailableModels={hasAvailableModels}
@@ -458,6 +433,17 @@ export function ChatPage() {
         canSend={canSubmit}
         isDragActive={isDragActive}
         contextUsage={contextUsage}
+        modelControl={
+          hasAvailableModels && (
+            <ModelSelector
+              defaultModelName={defaultModelName}
+              apiKeyModels={apiKeyModels}
+              oauthModels={oauthModels}
+              localModels={localModels}
+              onValueChange={handleSetDefault}
+            />
+          )
+        }
       />
     </div>
   )

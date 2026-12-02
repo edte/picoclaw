@@ -1,4 +1,5 @@
-import { IconLoader2 } from "@tabler/icons-react"
+import { IconArrowLeft, IconLoader2 } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -29,7 +30,6 @@ import { SlackForm } from "@/components/channels/channel-forms/slack-form"
 import { TelegramForm } from "@/components/channels/channel-forms/telegram-form"
 import { WecomForm } from "@/components/channels/channel-forms/wecom-form"
 import { WeixinForm } from "@/components/channels/channel-forms/weixin-form"
-import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
@@ -502,7 +502,7 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
         nextFieldErrors[key] = requiredFieldError
       }
       setFieldErrors(nextFieldErrors)
-      setServerError("")
+      setServerError(t("channels.validation.reviewRequiredFields"))
       return
     }
 
@@ -689,6 +689,7 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
     <div className="flex h-full flex-col">
       <PageHeader
         title={channelDisplayName}
+        className="border-border/60 border-b px-4 pt-0 md:px-6"
         titleExtra={
           channel &&
           docsUrl && (
@@ -702,9 +703,18 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
             </a>
           )
         }
-      />
+      >
+        <Button asChild variant="ghost" size="sm">
+          <Link to="/channels" aria-label={t("channels.overview.back")}>
+            <IconArrowLeft />
+            <span className="hidden sm:inline">
+              {t("channels.overview.back")}
+            </span>
+          </Link>
+        </Button>
+      </PageHeader>
 
-      <div className="flex min-h-0 flex-1 justify-center overflow-y-auto px-4 pb-8 sm:px-6">
+      <div className="flex min-h-0 flex-1 justify-center overflow-y-auto px-4 pb-6 md:px-8">
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <IconLoader2 className="text-muted-foreground size-6 animate-spin" />
@@ -717,28 +727,41 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
           <div className="w-full max-w-4xl space-y-6 pt-5">
             {!hidesPageLevelEnableToggle && (
               <div className="bg-card text-card-foreground border-border/60 flex items-center justify-between rounded-xl border px-6 py-4 shadow-sm">
-                <p className="text-sm font-medium">
+                <label
+                  htmlFor="channel-enabled"
+                  className="text-sm font-medium"
+                >
                   {t("channels.page.enableLabel")}
-                </p>
-                <Switch checked={enabled} onCheckedChange={setEnabled} />
+                </label>
+                <Switch
+                  id="channel-enabled"
+                  checked={enabled}
+                  onCheckedChange={setEnabled}
+                />
               </div>
             )}
 
             {renderForm()}
-
-            {serverError && (
-              <p className="text-destructive text-sm">{serverError}</p>
-            )}
-
-            {isDirty && (
-              <ConfigChangeNotice
-                kind="save"
-                title={t("common.saveChangesTitle")}
-                description={t("channels.page.savePrompt")}
-              />
-            )}
-
-            <div className="border-border/60 flex justify-end gap-2 border-t py-4">
+          </div>
+        )}
+      </div>
+      {!loading && !fetchError && (
+        <footer className="bg-background border-border/60 shrink-0 border-t px-4 py-3 md:px-8">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="min-w-0 grow text-sm">
+              {serverError ? (
+                <p role="alert" className="text-destructive wrap-break-word">
+                  {serverError}
+                </p>
+              ) : (
+                isDirty && (
+                  <p className="text-muted-foreground">
+                    {t("common.saveChangesTitle")}
+                  </p>
+                )
+              )}
+            </div>
+            <div className="ml-auto flex shrink-0 gap-2">
               <Button
                 variant="outline"
                 onClick={handleReset}
@@ -751,8 +774,8 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
               </Button>
             </div>
           </div>
-        )}
-      </div>
+        </footer>
+      )}
     </div>
   )
 }

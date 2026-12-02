@@ -31,12 +31,16 @@ const RootLayout = () => {
     )
 
   const [authError, setAuthError] = useState<string | null>(null)
+  const [showLogout, setShowLogout] = useState(false)
 
   // Session guard: proactively check auth status on every page load.
   useEffect(() => {
     if (isAuthPage) return
     void getLauncherAuthStatus()
       .then((s) => {
+        const passwordRequired = s.password_required !== false
+        setShowLogout(passwordRequired)
+        if (!passwordRequired) return
         if (!s.initialized) {
           globalThis.location.assign("/launcher-setup")
         } else if (!s.authenticated) {
@@ -90,7 +94,7 @@ const RootLayout = () => {
           </button>
         </div>
       )}
-      <AppLayout>
+      <AppLayout showLogout={showLogout}>
         <Outlet />
         {import.meta.env.DEV ? <TanStackRouterDevtools /> : null}
       </AppLayout>

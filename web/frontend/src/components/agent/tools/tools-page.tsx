@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 
+import { ToolSettingsForm } from "@/components/agent/tool-settings-form"
 import { PageHeader } from "@/components/page-header"
 
 import { ToolLibraryTab } from "./tool-library-tab"
@@ -51,7 +52,7 @@ export function ToolsPage() {
         className="flex-1 overflow-auto px-6 py-6 pb-20"
       >
         <div className="mx-auto w-full max-w-6xl">
-          {activeTab === "library" ? (
+          {activeTab === "library" && (
             <ToolLibraryTab
               allTools={tools}
               groupedTools={groupedTools}
@@ -63,10 +64,11 @@ export function ToolsPage() {
               pendingToolName={pendingToolName}
               onSearchQueryChange={setSearchQuery}
               onStatusFilterChange={setStatusFilter}
-              onOpenWebSearchSettings={() => setActiveTab("web-search")}
+              onOpenSettings={setActiveTab}
               onToggleTool={toggleTool}
             />
-          ) : (
+          )}
+          {activeTab === "web-search" && (
             <WebSearchTab
               draft={webSearchDraft}
               providerLabelMap={providerLabelMap}
@@ -80,6 +82,12 @@ export function ToolsPage() {
               onUpdateDraft={updateWebSearchDraft}
             />
           )}
+          <div hidden={activeTab !== "commands"}>
+            <ToolSettingsForm
+              section="commands"
+              active={activeTab === "commands"}
+            />
+          </div>
         </div>
       </div>
     </div>

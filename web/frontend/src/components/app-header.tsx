@@ -42,7 +42,7 @@ import {
 import { useGateway } from "@/hooks/use-gateway.ts"
 import { useTheme } from "@/hooks/use-theme.ts"
 
-export function AppHeader() {
+export function AppHeader({ showLogout }: { showLogout: boolean }) {
   const { i18n, t } = useTranslation()
   const { theme, toggleTheme } = useTheme()
   const {
@@ -317,23 +317,25 @@ export function AppHeader() {
           )}
         </Button>
 
-        <Separator className="mx-2 my-2" orientation="vertical" />
-
-        {/* Logout */}
-        <Tooltip delayDuration={700}>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              onClick={() => setShowLogoutDialog(true)}
-              aria-label={t("header.logout.tooltip")}
-            >
-              <IconLogout className="size-4.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t("header.logout.tooltip")}</TooltipContent>
-        </Tooltip>
+        {showLogout && (
+          <>
+            <Separator className="mx-2 my-2" orientation="vertical" />
+            <Tooltip delayDuration={700}>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  onClick={() => setShowLogoutDialog(true)}
+                  aria-label={t("header.logout.tooltip")}
+                >
+                  <IconLogout className="size-4.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t("header.logout.tooltip")}</TooltipContent>
+            </Tooltip>
+          </>
+        )}
       </div>
     </header>
   )
