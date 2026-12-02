@@ -45,7 +45,7 @@ import {
 } from "@/hooks/use-session-history"
 import {
   activeVoiceArchiveAtom,
-  followVoiceSessionsAtom,
+  unreadSessionIdsAtom,
 } from "@/store/chat"
 
 type SessionGroupKey = "pinned" | "today" | "yesterday" | "earlier"
@@ -88,7 +88,7 @@ export function ChatSessionList({ onNavigate }: { onNavigate: () => void }) {
   const [sourceFilter, setSourceFilter] = useState<SessionSourceFilter>("all")
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState("")
-  const [followVoice, setFollowVoice] = useAtom(followVoiceSessionsAtom)
+  const [unreadIds, setUnreadIds] = useAtom(unreadSessionIdsAtom)
 
   const { history, sessions } = useSessionHistory({
     query: searchQuery,
@@ -121,24 +121,40 @@ export function ChatSessionList({ onNavigate }: { onNavigate: () => void }) {
   }, [editingId])
 
   useSessionEvents({
-    followVoice,
     activeSessionId,
-    onFollowVoiceSession: (sessionId) => {
-      startNavigation(async () => {
-        if (await switchSession(sessionId)) {
-          setArchive(null)
-        }
-      })
+    onSessionActivity: (sessionId) => {
+      setUnreadIds((prev) =>
+        prev[sessionId] ? prev : { ...prev, [sessionId]: true },
+      )
     },
     onActiveSessionUpdated: () => {
       void refreshSession()
     },
   })
 
+  useEffect(() => {
+    if (activeSessionId && unreadIds[activeSessionId]) {
+      setUnreadIds((prev) => {
+        if (!prev[activeSessionId]) return prev
+        const next = { ...prev }
+        delete next[activeSessionId]
+        return next
+      })
+    }
+  }, [activeSessionId, unreadIds, setUnreadIds])
+
   const groupedSessions = useMemo(() => groupSessions(sessions), [sessions])
 
   const openSession = (session: SessionSummary) => {
     if (editingId === session.id) return
+    if (unreadIds[session.id]) {
+      setUnreadIds((prev) => {
+        if (!prev[session.id]) return prev
+        const next = { ...prev }
+        delete next[session.id]
+        return next
+      })
+    }
     if (session.archived) {
       setArchive(session)
       onNavigate()
@@ -217,39 +233,20 @@ export function ChatSessionList({ onNavigate }: { onNavigate: () => void }) {
       className="flex min-h-0 flex-1 flex-col"
     >
       <div className="shrink-0 space-y-2 p-3 pb-2">
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant="outline"
-            size="sm"
-            className="min-w-0 flex-1 justify-start gap-2"
-            disabled={isNavigating}
-            onClick={() => {
-              setArchive(null)
-              void newChat()
-              onNavigate()
-            }}
-          >
-            <IconPlus className="size-4 shrink-0" />
-            <span className="truncate">{t("chat.newChat")}</span>
-          </Button>
-          <Button
-            type="button"
-            variant={followVoice ? "secondary" : "ghost"}
-            size="sm"
-            title={t("chat.followVoiceHint")}
-            aria-pressed={followVoice}
-            className="shrink-0 gap-1.5 px-2.5 text-xs"
-            onClick={() => setFollowVoice((prev) => !prev)}
-          >
-            <span
-              className={`size-1.5 rounded-full ${
-                followVoice ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground/40"
-              }`}
-            />
-            <IconMicrophone className="size-3.5" />
-            <span className="hidden sm:inline">{t("chat.followVoice")}</span>
-          </Button>
-        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full justify-start gap-2"
+          disabled={isNavigating}
+          onClick={() => {
+            setArchive(null)
+            void newChat()
+            onNavigate()
+          }}
+        >
+          <IconPlus className="size-4 shrink-0" />
+          <span className="truncate">{t("chat.newChat")}</span>
+        </Button>
 
         <div className="relative">
           <IconSearch className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
@@ -310,6 +307,7 @@ export function ChatSessionList({ onNavigate }: { onNavigate: () => void }) {
                 const isLive = Boolean(
                   session.active || (isActive && isTyping),
                 )
+                const isUnread = Boolean(unreadIds[session.id] && !isActive)
                 const isVoice =
                   session.source === "voice" || Boolean(session.archived)
                 const updated = dayjs(session.updated)
@@ -380,10 +378,14 @@ export function ChatSessionList({ onNavigate }: { onNavigate: () => void }) {
                                 aria-hidden
                               />
                             )}
-                            {isLive && (
+                            {(isLive || isUnread) && (
                               <span
-                                className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-emerald-500 animate-pulse"
-                                aria-label={t("chat.sessionLive")}
+                                className={`absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-emerald-500 ${
+                                  isLive ? "animate-pulse" : ""
+                                }`}
+                                aria-label={t(
+                                  isLive ? "chat.sessionLive" : "chat.sessionUnread",
+                                )}
                               />
                             )}
                           </span>

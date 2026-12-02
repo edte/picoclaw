@@ -488,8 +488,8 @@ func buildSessionListItem(sessionID string, sess sessionFile, toolFeedbackMaxArg
 		Title:        title,
 		Preview:      preview,
 		MessageCount: len(transcript),
-		Created:      sess.Created.Format(time.RFC3339),
-		Updated:      sess.Updated.Format(time.RFC3339),
+		Created:      sess.Created.Local().Format(time.RFC3339),
+		Updated:      sess.Updated.Local().Format(time.RFC3339),
 		Source:       detectSessionSource(sessionID, sess, false),
 		Active:       !sess.Updated.IsZero() && time.Since(sess.Updated) <= activeSessionWindow,
 	}
@@ -867,6 +867,24 @@ func resolveSessionsDir(workspace string) string {
 	return filepath.Join(workspace, "sessions")
 }
 
+func parseSessionTimestamp(raw string) time.Time {
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t
+	}
+	return time.Time{}
+}
+
+func sessionUpdatedAfter(a, b string) bool {
+	ta, tb := parseSessionTimestamp(a), parseSessionTimestamp(b)
+	if !ta.IsZero() && !tb.IsZero() {
+		return ta.After(tb)
+	}
+	return a > b
+}
+
 func (h *Handler) listAllSessionItems() ([]sessionListItem, error) {
 	dir, toolFeedbackMaxArgsLength, err := h.sessionRuntimeSettings()
 	if err != nil {
@@ -932,7 +950,7 @@ func (h *Handler) listAllSessionItems() ([]sessionListItem, error) {
 		if items[i].Pinned != items[j].Pinned {
 			return items[i].Pinned
 		}
-		return items[i].Updated > items[j].Updated
+		return sessionUpdatedAfter(items[i].Updated, items[j].Updated)
 	})
 
 	return items, nil

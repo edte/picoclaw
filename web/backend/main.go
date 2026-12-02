@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	_ "time/tzdata"
 	"syscall"
 	"time"
 

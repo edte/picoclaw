@@ -121,8 +121,6 @@
     "saveRename": "保存名称",
     "cancelRename": "取消重命名",
     "deleteSession": "删除会话",
-    "followVoice": "跟随语音",
-    "followVoiceHint": "小爱音箱开启或更新语音对话时自动切换到最新语音会话",
     "searchSessionsPlaceholder": "搜索会话...",
     "clearSearch": "清除搜索",
     "filterAll": "全部",
@@ -130,6 +128,7 @@
     "filterWeb": "网页",
     "noMatchingSessions": "没有匹配的会话",
     "sessionLive": "对话进行中",
+    "sessionUnread": "有新消息",
     "sessionGroups": {
       "pinned": "置顶",
       "today": "今天",

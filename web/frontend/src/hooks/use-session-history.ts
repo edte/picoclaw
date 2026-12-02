@@ -37,26 +37,22 @@ export function useSessionHistory(opts?: {
 }
 
 export function useSessionEvents({
-  followVoice,
   activeSessionId,
-  onFollowVoiceSession,
+  onSessionActivity,
   onActiveSessionUpdated,
 }: {
-  followVoice: boolean
   activeSessionId: string
-  onFollowVoiceSession: (sessionId: string) => void
+  onSessionActivity: (sessionId: string) => void
   onActiveSessionUpdated: () => void
 }) {
   const queryClient = useQueryClient()
-  const followVoiceRef = useRef(followVoice)
   const activeSessionIdRef = useRef(activeSessionId)
-  const onFollowRef = useRef(onFollowVoiceSession)
+  const onActivityRef = useRef(onSessionActivity)
   const onRefreshRef = useRef(onActiveSessionUpdated)
-  const lastVoiceRef = useRef<{ id: string; updated: string } | null>(null)
+  const lastEventKeyRef = useRef<string>("")
 
-  followVoiceRef.current = followVoice
   activeSessionIdRef.current = activeSessionId
-  onFollowRef.current = onFollowVoiceSession
+  onActivityRef.current = onSessionActivity
   onRefreshRef.current = onActiveSessionUpdated
 
   useEffect(() => {
@@ -77,12 +73,7 @@ export function useSessionEvents({
     const handleSnapshot = (event: MessageEvent) => {
       const payload = parsePayload(event)
       if (!payload) return
-      if (payload.latest_voice_session_id) {
-        lastVoiceRef.current = {
-          id: payload.latest_voice_session_id,
-          updated: payload.latest_voice_updated ?? "",
-        }
-      }
+      lastEventKeyRef.current = `${payload.latest_session_id ?? ""}|${payload.latest_voice_session_id ?? ""}|${payload.latest_voice_updated ?? ""}`
     }
 
     const handleChanged = (event: MessageEvent) => {
@@ -90,28 +81,20 @@ export function useSessionEvents({
       void queryClient.invalidateQueries({ queryKey: sessionHistoryQueryKey })
       if (!payload) return
 
-      const voiceId = payload.latest_voice_session_id ?? ""
-      const voiceUpdated = payload.latest_voice_updated ?? ""
-      const prevVoice = lastVoiceRef.current
-      const voiceChanged =
-        Boolean(voiceId) &&
-        (!prevVoice ||
-          prevVoice.id !== voiceId ||
-          prevVoice.updated !== voiceUpdated)
+      const nextKey = `${payload.latest_session_id ?? ""}|${payload.latest_voice_session_id ?? ""}|${payload.latest_voice_updated ?? ""}`
+      const hasNewLatest = nextKey !== lastEventKeyRef.current
+      lastEventKeyRef.current = nextKey
 
-      if (voiceChanged) {
-        lastVoiceRef.current = { id: voiceId, updated: voiceUpdated }
-        if (followVoiceRef.current && voiceId !== activeSessionIdRef.current) {
-          onFollowRef.current(voiceId)
-          return
-        }
+      const updatedId = payload.latest_session_id ?? ""
+      if (!updatedId) return
+
+      if (updatedId === activeSessionIdRef.current) {
+        onRefreshRef.current()
+        return
       }
 
-      if (
-        payload.latest_session_id &&
-        payload.latest_session_id === activeSessionIdRef.current
-      ) {
-        onRefreshRef.current()
+      if (hasNewLatest) {
+        onActivityRef.current(updatedId)
       }
     }
 

@@ -121,8 +121,6 @@
     "saveRename": "Save title",
     "cancelRename": "Cancel rename",
     "deleteSession": "Delete session",
-    "followVoice": "Follow voice",
-    "followVoiceHint": "Automatically jump to the latest speaker voice session when Alice talks",
     "searchSessionsPlaceholder": "Search sessions...",
     "clearSearch": "Clear search",
     "filterAll": "All",
@@ -130,6 +128,7 @@
     "filterWeb": "Web",
     "noMatchingSessions": "No matching sessions",
     "sessionLive": "Active now",
+    "sessionUnread": "New messages",
     "sessionGroups": {
       "pinned": "Pinned",
       "today": "Today",

@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/spf13/cobra"
 

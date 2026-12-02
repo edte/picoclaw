@@ -119,11 +119,11 @@ func (h *Handler) buildSessionEventPayload() sessionEventPayload {
 		if item.Active {
 			payload.ActiveSessionIDs = append(payload.ActiveSessionIDs, item.ID)
 		}
-		if latestOverall == nil || item.Updated > latestOverall.Updated {
+		if latestOverall == nil || sessionUpdatedAfter(item.Updated, latestOverall.Updated) {
 			latestOverall = item
 		}
 		if !item.Archived && item.Source == "voice" {
-			if latestVoice == nil || item.Updated > latestVoice.Updated {
+			if latestVoice == nil || sessionUpdatedAfter(item.Updated, latestVoice.Updated) {
 				latestVoice = item
 			}
 		}
