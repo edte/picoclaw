@@ -380,6 +380,28 @@ export function sendChatMessage({
   }
 }
 
+export async function refreshActiveSession() {
+  const sessionId = activeSessionIdRef
+  if (!sessionId) {
+    return
+  }
+  try {
+    const historyMessages = await loadSessionMessages(sessionId)
+    const current = getChatState()
+    if (current.activeSessionId !== sessionId || current.isTyping) {
+      return
+    }
+    if (historyMessages.length > current.messages.length) {
+      updateChatStore({
+        messages: historyMessages,
+        hasHydratedActiveSession: true,
+      })
+    }
+  } catch {
+    // Session may not be persisted on disk yet (brand new empty chat).
+  }
+}
+
 export async function switchChatSession(sessionId: string) {
   if (sessionId === activeSessionIdRef) {
     return true

@@ -1,13 +1,28 @@
 import { launcherFetch } from "@/api/http"
 
+export type SessionSource = "voice" | "web"
+export type SessionSourceFilter = "all" | SessionSource
+
 export interface SessionSummary {
   id: string
   title: string
+  custom_title?: string
   preview: string
   message_count: number
   created: string
   updated: string
   archived?: boolean
+  pinned?: boolean
+  source?: SessionSource
+  active?: boolean
+}
+
+export interface SessionEventPayload {
+  latest_session_id?: string
+  latest_voice_session_id?: string
+  latest_voice_updated?: string
+  active_session_ids?: string[]
+  timestamp: number
 }
 
 export interface SessionDetail {
@@ -44,16 +59,38 @@ export interface SessionDetail {
 
 export async function getSessions(
   offset: number = 0,
-  limit: number = 20,
+  limit: number = 50,
+  opts?: { q?: string; source?: SessionSourceFilter },
 ): Promise<SessionSummary[]> {
   const params = new URLSearchParams({
     offset: offset.toString(),
     limit: limit.toString(),
   })
+  if (opts?.q?.trim()) {
+    params.set("q", opts.q.trim())
+  }
+  if (opts?.source && opts.source !== "all") {
+    params.set("source", opts.source)
+  }
 
   const res = await launcherFetch(`/api/sessions?${params.toString()}`)
   if (!res.ok) {
     throw new Error(`Failed to fetch sessions: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function updateSession(
+  id: string,
+  patch: { title?: string; pinned?: boolean },
+): Promise<SessionSummary> {
+  const res = await launcherFetch(`/api/sessions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  })
+  if (!res.ok) {
+    throw new Error(`Failed to update session ${id}: ${res.status}`)
   }
   return res.json()
 }

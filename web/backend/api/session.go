@@ -24,7 +24,9 @@ import (
 // registerSessionRoutes binds session list and detail endpoints to the ServeMux.
 func (h *Handler) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions", h.handleListSessions)
+	mux.HandleFunc("GET /api/sessions/events", h.handleSessionEvents)
 	mux.HandleFunc("GET /api/sessions/{id}", h.handleGetSession)
+	mux.HandleFunc("PATCH /api/sessions/{id}", h.handleUpdateSession)
 	mux.HandleFunc("DELETE /api/sessions/{id}", h.handleDeleteSession)
 }
 
@@ -41,11 +43,15 @@ type sessionFile struct {
 type sessionListItem struct {
 	ID           string `json:"id"`
 	Title        string `json:"title"`
+	CustomTitle  string `json:"custom_title,omitempty"`
 	Preview      string `json:"preview"`
 	MessageCount int    `json:"message_count"`
 	Created      string `json:"created"`
 	Updated      string `json:"updated"`
 	Archived     bool   `json:"archived,omitempty"`
+	Pinned       bool   `json:"pinned,omitempty"`
+	Source       string `json:"source,omitempty"`
+	Active       bool   `json:"active,omitempty"`
 }
 
 type sessionChatMessage struct {
@@ -78,7 +84,50 @@ const (
 	maxSessionTitleRunes    = 60
 
 	handledToolResponseSummaryText = "Requested output delivered via tool attachment."
+	activeSessionWindow            = 20 * time.Second
 )
+
+var voiceRulePromptMarkers = []string{
+	"\n注意：请用适合朗读的纯文字",
+	"\n注意：请直接用口语化纯文字",
+}
+
+func cleanVoiceUserText(content string) string {
+	for _, marker := range voiceRulePromptMarkers {
+		if idx := strings.Index(content, marker); idx >= 0 {
+			trimmed := strings.TrimSpace(content[:idx])
+			if trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return content
+}
+
+func detectSessionSource(sessionID string, sess sessionFile, archived bool) string {
+	if archived || strings.HasPrefix(sessionID, "voice-") {
+		return "voice"
+	}
+	for _, msg := range sess.Messages {
+		if msg.Role != "user" {
+			continue
+		}
+		for _, marker := range voiceRulePromptMarkers {
+			if strings.Contains(msg.Content, marker) {
+				return "voice"
+			}
+		}
+	}
+	return "web"
+}
+
+func applySessionUIMeta(item *sessionListItem, meta sessionUIMeta) {
+	item.Pinned = meta.Pinned
+	if strings.TrimSpace(meta.CustomTitle) != "" {
+		item.CustomTitle = meta.CustomTitle
+		item.Title = meta.CustomTitle
+	}
+}
 
 func defaultToolFeedbackMaxArgsLength() int {
 	defaults := config.AgentDefaults{}
@@ -441,6 +490,8 @@ func buildSessionListItem(sessionID string, sess sessionFile, toolFeedbackMaxArg
 		MessageCount: len(transcript),
 		Created:      sess.Created.Format(time.RFC3339),
 		Updated:      sess.Updated.Format(time.RFC3339),
+		Source:       detectSessionSource(sessionID, sess, false),
+		Active:       !sess.Updated.IsZero() && time.Since(sess.Updated) <= activeSessionWindow,
 	}
 }
 
@@ -513,7 +564,7 @@ func sessionTranscriptMessages(
 		case "user":
 			chatMsg := sessionChatMessage{
 				Role:        "user",
-				Content:     msg.Content,
+				Content:     cleanVoiceUserText(msg.Content),
 				ModelName:   msg.ModelName,
 				CreatedAt:   msg.CreatedAt,
 				Media:       append([]string(nil), msg.Media...),
@@ -816,14 +867,10 @@ func resolveSessionsDir(workspace string) string {
 	return filepath.Join(workspace, "sessions")
 }
 
-// handleListSessions returns a list of Pico session summaries.
-//
-//	GET /api/sessions
-func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) listAllSessionItems() ([]sessionListItem, error) {
 	dir, toolFeedbackMaxArgsLength, err := h.sessionRuntimeSettings()
 	if err != nil {
-		http.Error(w, "failed to resolve sessions directory", http.StatusInternalServerError)
-		return
+		return nil, err
 	}
 
 	items := []sessionListItem{}
@@ -865,13 +912,73 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		item := buildSessionListItem(archivedVoiceSessionPrefix+date, sess, toolFeedbackMaxArgsLength)
 		item.Title = date
 		item.Archived = true
+		item.Source = "voice"
+		item.Active = false
 		items = append(items, item)
 	}
 
-	// Sort by updated descending (most recent first)
+	uiMeta, metaErr := h.readSessionUIMeta()
+	if metaErr != nil {
+		logger.ErrorCF("history", "Could not read session UI metadata", map[string]any{"error": metaErr})
+	}
+	for i := range items {
+		if meta, ok := uiMeta[items[i].ID]; ok {
+			applySessionUIMeta(&items[i], meta)
+		}
+	}
+
+	// Sort pinned first, then by updated descending (most recent first).
 	sort.Slice(items, func(i, j int) bool {
+		if items[i].Pinned != items[j].Pinned {
+			return items[i].Pinned
+		}
 		return items[i].Updated > items[j].Updated
 	})
+
+	return items, nil
+}
+
+func (h *Handler) loadSessionSummaryItem(sessionID string) (sessionListItem, bool, error) {
+	items, err := h.listAllSessionItems()
+	if err != nil {
+		return sessionListItem{}, false, err
+	}
+	for _, item := range items {
+		if item.ID == sessionID {
+			return item, true, nil
+		}
+	}
+	return sessionListItem{}, false, nil
+}
+
+// handleListSessions returns a list of Pico session summaries.
+//
+//	GET /api/sessions
+func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	items, err := h.listAllSessionItems()
+	if err != nil {
+		http.Error(w, "failed to resolve sessions directory", http.StatusInternalServerError)
+		return
+	}
+
+	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	sourceFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("source")))
+	if query != "" || (sourceFilter != "" && sourceFilter != "all") {
+		filtered := make([]sessionListItem, 0, len(items))
+		for _, item := range items {
+			if sourceFilter != "" && sourceFilter != "all" && item.Source != sourceFilter {
+				continue
+			}
+			if query != "" {
+				haystack := strings.ToLower(item.Title + "\n" + item.Preview)
+				if !strings.Contains(haystack, query) {
+					continue
+				}
+			}
+			filtered = append(filtered, item)
+		}
+		items = filtered
+	}
 
 	// Pagination parameters
 	offsetStr := r.URL.Query().Get("offset")
@@ -1024,6 +1131,9 @@ func (h *Handler) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
+
+	h.deleteSessionUIMeta(sessionID)
+	h.notifySessionEvents()
 
 	w.WriteHeader(http.StatusNoContent)
 }

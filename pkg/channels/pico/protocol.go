@@ -14,6 +14,7 @@ const (
 
 	// TypeMessageCreate is sent from server to client.
 	TypeMessageCreate = "message.create"
+	TypeMessageUser   = "message.user"
 	TypeMessageUpdate = "message.update"
 	TypeMessageDelete = "message.delete"
 	TypeMediaCreate   = "media.create"

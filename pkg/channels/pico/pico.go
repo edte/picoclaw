@@ -956,6 +956,23 @@ func (c *PicoChannel) broadcastToSession(chatID string, msg PicoMessage) error {
 	return nil
 }
 
+// broadcastToSessionPeers sends a message to all active connections in a session
+// except the originating connection, so watchers (e.g. web UI) see voice/peer input live.
+func (c *PicoChannel) broadcastToSessionPeers(sessionID, excludeConnID string, msg PicoMessage) {
+	msg.SessionID = sessionID
+	for _, pc := range c.sessionConnectionsSnapshot(sessionID) {
+		if pc.id == excludeConnID {
+			continue
+		}
+		if err := pc.writeJSON(msg); err != nil {
+			logger.DebugCF("pico", "Write peer broadcast failed", map[string]any{
+				"conn_id": pc.id,
+				"error":   err.Error(),
+			})
+		}
+	}
+}
+
 // handleWebSocket upgrades the HTTP connection and manages the WebSocket lifecycle.
 func (c *PicoChannel) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if !c.IsRunning() {
@@ -1216,6 +1233,21 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 	if !c.IsAllowedSender(sender) {
 		return
 	}
+
+	userMsgID := strings.TrimSpace(msg.ID)
+	if userMsgID == "" {
+		userMsgID = uuid.New().String()
+	}
+	peerPayload := map[string]any{
+		"message_id":      userMsgID,
+		PayloadKeyContent: content,
+	}
+	if len(media) > 0 {
+		peerPayload["media"] = media
+	}
+	userEcho := newMessage(TypeMessageUser, peerPayload)
+	userEcho.ID = userMsgID
+	c.broadcastToSessionPeers(sessionID, pc.id, userEcho)
 
 	inboundCtx := bus.InboundContext{
 		Channel:   "pico",

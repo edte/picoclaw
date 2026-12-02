@@ -93,6 +93,24 @@ function parseModelName(payload: Record<string, unknown>): string | undefined {
   return modelName || undefined
 }
 
+const VOICE_RULE_PROMPT_MARKERS = [
+  "\n注意：请用适合朗读的纯文字",
+  "\n注意：请直接用口语化纯文字",
+]
+
+function cleanVoiceUserContent(content: string): string {
+  for (const marker of VOICE_RULE_PROMPT_MARKERS) {
+    const idx = content.indexOf(marker)
+    if (idx >= 0) {
+      const trimmed = content.slice(0, idx).trim()
+      if (trimmed) {
+        return trimmed
+      }
+    }
+  }
+  return content
+}
+
 export function handlePicoMessage(
   message: PicoMessage,
   expectedSessionId: string,
@@ -104,6 +122,49 @@ export function handlePicoMessage(
   const payload = message.payload || {}
 
   switch (message.type) {
+    case "message.user": {
+      const messageId =
+        (payload.message_id as string) || message.id || `user-${Date.now()}`
+      const rawContent =
+        typeof payload.content === "string" ? payload.content : ""
+      const content = cleanVoiceUserContent(rawContent)
+      const media = Array.isArray(payload.media)
+        ? payload.media.filter(
+            (item): item is string =>
+              typeof item === "string" && item.startsWith("data:image/"),
+          )
+        : []
+      const attachments: ChatAttachment[] | undefined =
+        media.length > 0
+          ? media.map((url) => ({ type: "image" as const, url }))
+          : undefined
+      const timestamp =
+        message.timestamp !== undefined &&
+        Number.isFinite(Number(message.timestamp))
+          ? normalizeUnixTimestamp(Number(message.timestamp))
+          : Date.now()
+
+      updateChatStore((prev) => {
+        if (prev.messages.some((existing) => existing.id === messageId)) {
+          return { isTyping: true }
+        }
+        return {
+          messages: [
+            ...prev.messages,
+            {
+              id: messageId,
+              role: "user",
+              content,
+              attachments,
+              timestamp,
+            },
+          ],
+          isTyping: true,
+        }
+      })
+      break
+    }
+
     case "message.create":
     case "media.create": {
       const messageId = (payload.message_id as string) || `pico-${Date.now()}`

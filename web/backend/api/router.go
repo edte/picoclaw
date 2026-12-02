@@ -21,6 +21,8 @@ type Handler struct {
 	serverTrustedProxyCIDRs    []string
 	debug                      bool
 	workspaceMu                sync.Mutex
+	sessionMetaMu              sync.Mutex
+	sessionEvents              *sessionEventNotifier
 	oauthMu                    sync.Mutex
 	oauthFlows                 map[string]*oauthFlow
 	oauthState                 map[string]string
@@ -36,6 +38,7 @@ func NewHandler(configPath string) *Handler {
 		configPath:                 configPath,
 		serverPort:                 launcherconfig.DefaultPort,
 		serverAllowLocalhostBypass: launcherconfig.Default().AllowLocalhostBypass,
+		sessionEvents:              newSessionEventNotifier(),
 		oauthFlows:                 make(map[string]*oauthFlow),
 		oauthState:                 make(map[string]string),
 		weixinFlows:                make(map[string]*weixinFlow),

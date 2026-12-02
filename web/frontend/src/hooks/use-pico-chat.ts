@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai"
 
 import {
   newChatSession,
+  refreshActiveSession,
   sendChatMessage,
   switchChatSession,
 } from "@/features/chat/controller"
@@ -66,6 +67,7 @@ export function usePicoChat() {
     contextUsage,
     sendMessage: sendChatMessage,
     switchSession: switchChatSession,
+    refreshSession: refreshActiveSession,
     newChat: newChatSession,
   }
 }
