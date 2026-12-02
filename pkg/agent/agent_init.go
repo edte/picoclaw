@@ -162,6 +162,7 @@ func registerSharedTools(
 			agent.Tools.Register(tools.NewSerialTool())
 		}
 		if bridgeURL := strings.TrimSpace(os.Getenv("PICOCLAW_XIAOAI_BRIDGE_URL")); bridgeURL != "" {
+			agent.Tools.Register(tools.NewMijiaTool(bridgeURL))
 			agent.Tools.Register(tools.NewXiaoAIControlTool(bridgeURL))
 		}
 
