@@ -5,6 +5,8 @@ package agent
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -158,6 +160,9 @@ func registerSharedTools(
 		}
 		if cfg.Tools.IsToolEnabled("serial") {
 			agent.Tools.Register(tools.NewSerialTool())
+		}
+		if bridgeURL := strings.TrimSpace(os.Getenv("PICOCLAW_XIAOAI_BRIDGE_URL")); bridgeURL != "" {
+			agent.Tools.Register(tools.NewXiaoAIControlTool(bridgeURL))
 		}
 
 		// Message tool
