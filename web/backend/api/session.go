@@ -230,7 +230,9 @@ func (h *Handler) readJSONLSession(dir, sessionKey string) (sessionFile, error) 
 		return sessionFile{}, err
 	}
 
-	messages, err := h.readSessionMessages(jsonlPath, meta.Skip)
+	// Read from line 0 so web UI always shows the complete chat history even
+	// after LLM context summarization advances meta.Skip.
+	messages, err := h.readSessionMessages(jsonlPath, 0)
 	if err != nil {
 		return sessionFile{}, err
 	}

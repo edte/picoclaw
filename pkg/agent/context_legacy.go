@@ -154,7 +154,11 @@ func (m *legacyContextManager) forceCompression(sessionKey string) (compressionR
 	}
 	agent.Sessions.SetSummary(sessionKey, compressionNote)
 
-	agent.Sessions.SetHistory(sessionKey, keptHistory)
+	if mid > 0 {
+		agent.Sessions.TruncateHistory(sessionKey, len(keptHistory))
+	} else {
+		agent.Sessions.SetHistory(sessionKey, keptHistory)
+	}
 	agent.Sessions.Save(sessionKey)
 
 	logger.WarnCF("agent", "Forced compression executed", map[string]any{

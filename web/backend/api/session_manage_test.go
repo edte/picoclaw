@@ -194,6 +194,37 @@ func TestSessionEvents_EmitsSnapshotAndChangeOnUpdate(t *testing.T) {
 	<-done
 }
 
+func TestReadJSONLSession_PreservesSkippedMessages(t *testing.T) {
+	h, _, sessionsDir := setupSessionTestHandler(t)
+
+	const key = "sk_v1_summarized_session"
+	metaJSON := `{"key":"sk_v1_summarized_session","summary":"old summary","skip":2,"count":4,"created_at":"2026-12-03T01:00:00+08:00","updated_at":"2026-12-03T02:00:00+08:00"}`
+	jsonl := strings.Join([]string{
+		`{"role":"user","content":"first question"}`,
+		`{"role":"assistant","content":"first answer"}`,
+		`{"role":"user","content":"second question"}`,
+		`{"role":"assistant","content":"second answer"}`,
+	}, "\n") + "\n"
+
+	if err := os.WriteFile(filepath.Join(sessionsDir, key+".meta.json"), []byte(metaJSON), 0o600); err != nil {
+		t.Fatalf("write meta: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(sessionsDir, key+".jsonl"), []byte(jsonl), 0o600); err != nil {
+		t.Fatalf("write jsonl: %v", err)
+	}
+
+	sess, err := h.readJSONLSession(sessionsDir, key)
+	if err != nil {
+		t.Fatalf("readJSONLSession: %v", err)
+	}
+	if len(sess.Messages) != 4 {
+		t.Fatalf("messages count = %d, want all 4 preserved despite skip=2", len(sess.Messages))
+	}
+	if sess.Messages[0].Content != "first question" || sess.Messages[3].Content != "second answer" {
+		t.Fatalf("unexpected messages: %+v", sess.Messages)
+	}
+}
+
 type pipeResponseWriter struct {
 	header http.Header
 	w      *os.File

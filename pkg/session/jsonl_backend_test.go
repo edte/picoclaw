@@ -2,6 +2,9 @@ package session_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -319,5 +322,40 @@ func TestJSONLBackend_EnsureSessionMetadata_DoesNotOverwriteNonEmptyCanonicalHis
 	history := b.GetHistory(canonicalKey)
 	if len(history) != 1 || history[0].Content != "current canonical history" {
 		t.Fatalf("canonical history overwritten: %+v", history)
+	}
+}
+
+func TestJSONLBackend_TruncateAndSave_PreservesFullJSONL(t *testing.T) {
+	dir := t.TempDir()
+	store, err := memory.NewJSONLStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	b := session.NewJSONLBackend(store)
+
+	for i := 0; i < 6; i++ {
+		b.AddMessage("s1", "user", fmt.Sprintf("msg %d", i))
+	}
+	b.SetSummary("s1", "older summary")
+	b.TruncateHistory("s1", 2)
+	if err := b.Save("s1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// LLM context still only receives the trailing 2 messages.
+	history := b.GetHistory("s1")
+	if len(history) != 2 || history[0].Content != "msg 4" || history[1].Content != "msg 5" {
+		t.Fatalf("GetHistory() = %+v, want msg 4 and msg 5", history)
+	}
+
+	// Full transcript remains on disk for web UI display.
+	raw, err := os.ReadFile(filepath.Join(dir, "s1.jsonl"))
+	if err != nil {
+		t.Fatalf("read s1.jsonl: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("raw jsonl lines = %d, want 6 preserved", len(lines))
 	}
 }

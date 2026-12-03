@@ -174,11 +174,12 @@ func (b *JSONLBackend) TruncateHistory(key string, keepLast int) {
 }
 
 // Save persists session state. Since the JSONL store fsyncs every write
-// immediately, the data is already durable. Save runs compaction to reclaim
-// space from logically truncated messages (no-op when there are none).
+// immediately (AddMessage, SetSummary, TruncateHistory), the data is already
+// durable. We intentionally do not physically Compact away logically skipped
+// lines here so the full append-only transcript stays visible in the web UI
+// while GetHistory continues to honor meta.Skip for LLM context.
 func (b *JSONLBackend) Save(key string) error {
-	key = b.resolveSessionKey(key)
-	return b.store.Compact(context.Background(), key)
+	return nil
 }
 
 // Close releases resources held by the underlying store.
