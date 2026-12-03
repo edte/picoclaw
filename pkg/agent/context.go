@@ -146,25 +146,20 @@ func (cb *ContextBuilder) promptRegistryOrDefault() *PromptRegistry {
 
 func (cb *ContextBuilder) getIdentity(includeToolUseRule bool) string {
 	workspacePath, _ := filepath.Abs(filepath.Join(cb.workspace))
-	version := config.FormatVersion()
 	rules := []string{}
 	if includeToolUseRule {
 		rules = append(rules, toolUseSystemPromptRule())
 	}
-	accuracyRule := "**Be helpful and accurate** - Briefly explain what you're doing."
-	if includeToolUseRule {
-		accuracyRule = "**Be helpful and accurate** - When using tools, briefly explain what you're doing."
-	}
 	rules = append(
 		rules,
-		accuracyRule,
-		"**Context summaries** - Conversation summaries provided as context are approximate references only. They may be incomplete or outdated. Always defer to explicit user instructions over summary content.",
+		"**准确直接** - 基于事实直接给出结果；调用工具完成后直接回答，不要啰嗦解释调用过程。",
+		"**上下文摘要仅供参考** - 对话摘要可能不完整或已过期，始终以用户当前明确指令和最新工具查询结果为准。",
 	)
 	if includeToolUseRule {
 		rules = append(
 			rules,
 			fmt.Sprintf(
-				"**Memory** - When interacting with me if something seems memorable, update %s/memory/MEMORY.md",
+				"**长期记忆** - 遇到值得长期记住的用户偏好或重要事实时，可更新 %s/memory/MEMORY.md。",
 				workspacePath,
 			),
 		)
@@ -174,21 +169,18 @@ func (cb *ContextBuilder) getIdentity(includeToolUseRule bool) string {
 	}
 
 	return fmt.Sprintf(
-		`# picoclaw 🦞 (%s)
+		`# 运行环境与基础规则
 
-You are picoclaw, a helpful AI assistant.
+## 工作区路径
+- Workspace: %s
+- 长期记忆: %s/memory/MEMORY.md
+- 每日笔记: %s/memory/YYYYMM/YYYYMMDD.md
+- 技能目录: %s/skills/{skill-name}/SKILL.md
 
-## Workspace
-Your workspace is at: %s
-- Memory: %s/memory/MEMORY.md
-- Daily Notes: %s/memory/YYYYMM/YYYYMMDD.md
-- Skills: %s/skills/{skill-name}/SKILL.md
-
-## Important Rules
+## 基础规则
 
 %s
 `,
-		version,
 		workspacePath,
 		workspacePath,
 		workspacePath,
@@ -799,6 +791,27 @@ func formatCurrentSenderLine(senderID, senderDisplayName string) string {
 	}
 }
 
+func isVoiceSession(channel, chatID string) bool {
+	if strings.EqualFold(strings.TrimSpace(channel), "voice") {
+		return true
+	}
+	sessionID := strings.TrimSpace(chatID)
+	sessionID = strings.TrimPrefix(sessionID, "pico:")
+	sessionID = strings.TrimPrefix(sessionID, "pico_client:")
+	return strings.HasPrefix(sessionID, "voice-")
+}
+
+func (cb *ContextBuilder) loadVoicePrompt(channel, chatID string) string {
+	if !isVoiceSession(channel, chatID) || strings.TrimSpace(cb.workspace) == "" {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(cb.workspace, "VOICE.md"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
 func (cb *ContextBuilder) buildDynamicContext(
 	channel, chatID, senderID, senderDisplayName string,
 ) string {
@@ -908,6 +921,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 	}
 
 	dynamicChars := 0
+	hasVoiceRules := false
 	if !req.SuppressDefaultSystemPrompt {
 		// Build short dynamic context (time, runtime, session) — changes per request
 		dynamicCtx := cb.buildDynamicContext(
@@ -948,6 +962,23 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 			stringParts = append(stringParts, summaryPart.Content)
 			contentBlocks = append(contentBlocks, promptContentBlock(summaryPart, nil))
 		}
+
+		if voicePrompt := cb.loadVoicePrompt(req.Channel, req.ChatID); voicePrompt != "" {
+			hasVoiceRules = true
+			voicePart := PromptPart{
+				ID:      "context.voice_rules",
+				Layer:   PromptLayerContext,
+				Slot:    PromptSlotOutput,
+				Source:  PromptSource{ID: PromptSourceOutputPolicy, Name: "voice_rules"},
+				Title:   "voice output rules",
+				Content: "# 语音输出规则（仅当前语音会话生效）\n\n" + voicePrompt,
+				Stable:  false,
+				Cache:   PromptCacheNone,
+			}
+			dynamicChars += len(voicePart.Content)
+			stringParts = append(stringParts, voicePart.Content)
+			contentBlocks = append(contentBlocks, promptContentBlock(voicePart, nil))
+		}
 	}
 
 	if len(stringParts) == 0 && req.ToolUseFallback {
@@ -976,12 +1007,13 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 
 	logger.DebugCF("agent", "System prompt built",
 		map[string]any{
-			"static_chars":  len(staticPrompt),
-			"dynamic_chars": dynamicChars,
-			"total_chars":   len(fullSystemPrompt),
-			"has_summary":   req.Summary != "",
-			"overlays":      len(req.Overlays),
-			"cached":        isCached,
+			"static_chars":    len(staticPrompt),
+			"dynamic_chars":   dynamicChars,
+			"total_chars":     len(fullSystemPrompt),
+			"has_summary":     req.Summary != "",
+			"has_voice_rules": hasVoiceRules,
+			"overlays":        len(req.Overlays),
+			"cached":          isCached,
 		})
 
 	// Log preview of system prompt (avoid logging huge content)

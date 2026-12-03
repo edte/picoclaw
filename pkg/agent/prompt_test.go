@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -445,5 +447,93 @@ func TestContextBuilder_CollectsRegisteredPromptContributors(t *testing.T) {
 	messages := cb.BuildMessagesFromPrompt(PromptBuildRequest{CurrentMessage: "hello"})
 	if !strings.Contains(messages[0].Content, "registered contributor prompt") {
 		t.Fatalf("system prompt missing contributor content: %q", messages[0].Content)
+	}
+}
+
+func TestBuildSystemPrompt_KernelHasNoHardcodedIdentity(t *testing.T) {
+	t.Setenv("PICOCLAW_BUILTIN_SKILLS", t.TempDir())
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "SOUL.md"), []byte("你是爱丽丝。"), 0o600); err != nil {
+		t.Fatalf("write SOUL.md: %v", err)
+	}
+
+	cb := NewContextBuilder(workspace)
+	prompt := cb.BuildSystemPrompt()
+	for _, forbidden := range []string{"You are picoclaw", "picoclaw 🦞", "briefly explain what you're doing"} {
+		if strings.Contains(prompt, forbidden) {
+			t.Fatalf("system prompt unexpectedly contains %q:\n%s", forbidden, prompt)
+		}
+	}
+	if !strings.Contains(prompt, "你是爱丽丝。") {
+		t.Fatalf("system prompt missing SOUL.md content:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, toolUseSystemPromptRule()) {
+		t.Fatalf("system prompt missing tool use rule:\n%s", prompt)
+	}
+}
+
+func TestBuildMessagesFromPrompt_VoicePromptDynamicInjection(t *testing.T) {
+	t.Setenv("PICOCLAW_BUILTIN_SKILLS", t.TempDir())
+	workspace := t.TempDir()
+	cb := NewContextBuilder(workspace)
+
+	// Missing VOICE.md should not break voice sessions.
+	msgsMissing := cb.BuildMessagesFromPrompt(PromptBuildRequest{
+		Channel:        "pico",
+		ChatID:         "pico:voice-1",
+		CurrentMessage: "现在几点",
+	})
+	if strings.Contains(msgsMissing[0].Content, "语音输出规则") {
+		t.Fatalf("missing VOICE.md should not inject voice section:\n%s", msgsMissing[0].Content)
+	}
+
+	// Write VOICE.md and verify only voice sessions receive it.
+	voicePath := filepath.Join(workspace, "VOICE.md")
+	if err := os.WriteFile(voicePath, []byte("纯文字回复，30字以内。"), 0o600); err != nil {
+		t.Fatalf("write VOICE.md: %v", err)
+	}
+
+	voiceCases := []struct {
+		name    string
+		channel string
+		chatID  string
+		want    bool
+	}{
+		{name: "pico voice chat", channel: "pico", chatID: "pico:voice-abc", want: true},
+		{name: "bare voice chat", channel: "pico", chatID: "voice-abc", want: true},
+		{name: "voice channel", channel: "voice", chatID: "room-1", want: true},
+		{name: "pico web chat", channel: "pico", chatID: "pico:web-123", want: false},
+		{name: "qq chat", channel: "qq", chatID: "user-1", want: false},
+	}
+
+	for _, tc := range voiceCases {
+		t.Run(tc.name, func(t *testing.T) {
+			msgs := cb.BuildMessagesFromPrompt(PromptBuildRequest{
+				Channel:        tc.channel,
+				ChatID:         tc.chatID,
+				CurrentMessage: "你好",
+			})
+			got := strings.Contains(msgs[0].Content, "纯文字回复，30字以内。")
+			if got != tc.want {
+				t.Fatalf("voice rule injected = %v, want %v\nsystem prompt:\n%s", got, tc.want, msgs[0].Content)
+			}
+			// User message itself stays clean without voice rule suffix.
+			if msgs[len(msgs)-1].Content != "你好" {
+				t.Fatalf("user message = %q, want clean text", msgs[len(msgs)-1].Content)
+			}
+		})
+	}
+
+	// Editing VOICE.md should take effect immediately on the next voice turn.
+	if err := os.WriteFile(voicePath, []byte("改后的语音规则"), 0o600); err != nil {
+		t.Fatalf("update VOICE.md: %v", err)
+	}
+	msgsUpdated := cb.BuildMessagesFromPrompt(PromptBuildRequest{
+		Channel:        "pico",
+		ChatID:         "pico:voice-abc",
+		CurrentMessage: "再来一次",
+	})
+	if !strings.Contains(msgsUpdated[0].Content, "改后的语音规则") {
+		t.Fatalf("updated VOICE.md not reflected:\n%s", msgsUpdated[0].Content)
 	}
 }
