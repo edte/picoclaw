@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
-const settingIds = ["soul", "agent", "user", "memory"] as const
+const settingIds = ["soul", "agent", "user", "memory", "voice"] as const
 type SettingId = (typeof settingIds)[number]
 
 interface WorkspaceSetting {

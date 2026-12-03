@@ -26,7 +26,8 @@
       "soul": "怎么说话",
       "agent": "怎么做事",
       "user": "我的偏好",
-      "memory": "长期记忆"
+      "memory": "长期记忆",
+      "voice": "小爱语音"
     },
     "loadError": "读取文件失败。",
     "saveError": "保存文件失败。",

@@ -22,6 +22,7 @@ func TestWorkspaceSettingsSaveAndRead(t *testing.T) {
 		{id: "agent", filename: "AGENT.md"},
 		{id: "user", filename: "USER.md"},
 		{id: "memory", filename: "memory/MEMORY.md"},
+		{id: "voice", filename: "VOICE.md"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			url := "/api/workspace/settings/" + tc.id

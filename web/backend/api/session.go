@@ -88,6 +88,7 @@ const (
 )
 
 var voiceRulePromptMarkers = []string{
+	"\n[语音规则]\n",
 	"\n注意：请用适合朗读的纯文字",
 	"\n注意：请直接用口语化纯文字",
 }

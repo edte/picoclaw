@@ -26,7 +26,8 @@
       "soul": "Voice and style",
       "agent": "Rules",
       "user": "My preferences",
-      "memory": "Long-term memory"
+      "memory": "Long-term memory",
+      "voice": "XiaoAI voice"
     },
     "loadError": "Couldn't open this file.",
     "saveError": "Couldn't save this file.",

@@ -24,6 +24,7 @@ var workspaceSettingFiles = map[string]string{
 	"agent":  "AGENT.md",
 	"user":   "USER.md",
 	"memory": "memory/MEMORY.md",
+	"voice":  "VOICE.md",
 }
 
 type workspaceSetting struct {
