@@ -4,6 +4,8 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,7 +73,7 @@ func (p *Pipeline) CallLLM(
 	exec.llmOpts = map[string]any{
 		"max_tokens":       ts.agent.MaxTokens,
 		"temperature":      ts.agent.Temperature,
-		"prompt_cache_key": ts.agent.ID,
+		"prompt_cache_key": buildPromptCacheKey(ts.agent.ID, ts.sessionKey),
 	}
 	if exec.useNativeSearch {
 		exec.llmOpts["native_search"] = true
@@ -199,7 +201,17 @@ func (p *Pipeline) CallLLM(
 			candidateThinking := thinkingSettingsFromModelConfig(candidateCfg)
 			applyThinkingOption(callOpts, candidateProvider, candidateThinking, true, ts.agent.ID)
 			exec.suppressReasoning = shouldSuppressReasoningFor(candidateThinking)
-			return candidateProvider.Chat(ctx, messagesForCall, toolDefsForCall, candidate.Model, callOpts)
+			callCtx := ctx
+			var callCancel context.CancelFunc
+			// For voice turns with fallbacks, fail over quickly from slow proxy
+			// candidates to direct fallback models instead of stalling the speaker.
+			if isVoiceSession(ts.channel, ts.chatID) &&
+				len(exec.activeCandidates) > 1 &&
+				candidate.StableKey() != exec.activeCandidates[len(exec.activeCandidates)-1].StableKey() {
+				callCtx, callCancel = context.WithTimeout(ctx, 12*time.Second)
+				defer callCancel()
+			}
+			return candidateProvider.Chat(callCtx, messagesForCall, toolDefsForCall, candidate.Model, callOpts)
 		}
 
 		if len(exec.activeCandidates) > 1 && p.Fallback != nil {
@@ -688,6 +700,24 @@ func (p *Pipeline) applyBeforeLLMModelRewrite(ts *turnState, exec *turnExecution
 	exec.activeModel = resolvedCandidateModel(candidates, rawModel)
 	exec.llmModel = exec.activeModel
 	exec.activeModelConfig = resolveActiveModelConfig(p.Cfg, ts.agent.Workspace, candidates, rawModel, defaultProvider)
+}
+
+func buildPromptCacheKey(agentID, sessionKey string) string {
+	agentID = strings.TrimSpace(agentID)
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" {
+		return agentID
+	}
+	raw := agentID + ":" + sessionKey
+	if len(raw) <= 64 {
+		return raw
+	}
+	sum := sha256.Sum256([]byte(sessionKey))
+	prefix := agentID
+	if len(prefix) > 24 {
+		prefix = prefix[:24]
+	}
+	return prefix + ":" + hex.EncodeToString(sum[:16])
 }
 
 func providerForFallbackCandidate(

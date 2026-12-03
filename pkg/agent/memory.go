@@ -12,8 +12,21 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
+)
+
+const (
+	// defaultMemoryMaxTokens caps injected MEMORY.md content so long-term memory
+	// stays concise and never crowds out conversation context (inspired by max).
+	defaultMemoryMaxTokens = 2500
+	// defaultMemoryMaxFileBytes guards against accidentally reading huge files.
+	defaultMemoryMaxFileBytes = 256 * 1024
+	// defaultDailyNotesMaxTokens caps recent daily notes injected into volatile context.
+	defaultDailyNotesMaxTokens = 1000
+	// memoryWarnPercent triggers a self-tidying reminder once MEMORY.md reaches 80% of cap.
+	memoryWarnPercent = 80
 )
 
 // MemoryStore manages persistent memory for the agent.
@@ -129,29 +142,127 @@ func (ms *MemoryStore) GetRecentDailyNotes(days int) string {
 	return sb.String()
 }
 
-// GetMemoryContext returns formatted memory context for the agent prompt.
-// Includes long-term memory and recent daily notes.
-func (ms *MemoryStore) GetMemoryContext() string {
-	longTerm := ms.ReadLongTerm()
-	recentNotes := ms.GetRecentDailyNotes(3)
+// estimateMemoryTokens approximates token count for mixed CJK/Latin markdown text.
+// CJK runes map to ~1 token each; non-CJK runes map to ~0.25 tokens each.
+func estimateMemoryTokens(s string) int {
+	total := utf8.RuneCountInString(s)
+	if total == 0 {
+		return 0
+	}
+	cjk := 0
+	for _, r := range s {
+		if r >= 0x2E80 && r <= 0x9FFF || r >= 0xF900 && r <= 0xFAFF || r >= 0xAC00 && r <= 0xD7AF {
+			cjk++
+		}
+	}
+	tokens := cjk + (total-cjk+3)/4
+	if tokens < 1 {
+		return 1
+	}
+	return tokens
+}
 
-	if longTerm == "" && recentNotes == "" {
+// truncateMarkdownByTokens keeps whole lines that fit within maxTokens.
+func truncateMarkdownByTokens(text string, maxTokens int) (kept string, truncated bool) {
+	if maxTokens <= 0 || estimateMemoryTokens(text) <= maxTokens {
+		return text, false
+	}
+	lines := strings.Split(text, "\n")
+	var out []string
+	used := 0
+	for _, line := range lines {
+		lineTokens := estimateMemoryTokens(line) + 1
+		if used+lineTokens > maxTokens && len(out) > 0 {
+			truncated = true
+			break
+		}
+		out = append(out, line)
+		used += lineTokens
+	}
+	return strings.Join(out, "\n"), truncated
+}
+
+// GetMemoryContext returns formatted memory context for the agent prompt.
+// Includes long-term memory (with token budget + 80% self-tidying reminder)
+// and recent daily notes.
+func (ms *MemoryStore) GetMemoryContext() string {
+	return ms.GetMemoryContextWithBudget(defaultMemoryMaxTokens)
+}
+
+// GetMemoryContextWithBudget returns formatted memory context bounded to maxTokens
+// for MEMORY.md, appending a self-tidying reminder when usage hits >= 80%.
+func (ms *MemoryStore) GetMemoryContextWithBudget(maxTokens int) string {
+	if maxTokens <= 0 {
+		maxTokens = defaultMemoryMaxTokens
+	}
+
+	var longTerm string
+	var longTermNote string
+	if info, err := os.Stat(ms.memoryFile); err == nil {
+		if info.Size() > defaultMemoryMaxFileBytes {
+			longTermNote = fmt.Sprintf(
+				"[记忆警告：MEMORY.md 超过 %d KiB 上限，本次未加载；请尽快精简整理并拆分细节到子文件。]",
+				defaultMemoryMaxFileBytes/1024,
+			)
+		} else {
+			raw := strings.TrimSpace(ms.ReadLongTerm())
+			if raw != "" {
+				tokens := estimateMemoryTokens(raw)
+				pct := tokens * 100 / maxTokens
+				if tokens > maxTokens {
+					kept, _ := truncateMarkdownByTokens(raw, maxTokens)
+					longTerm = kept
+					longTermNote = fmt.Sprintf(
+						"[记忆容量超限：MEMORY.md 约 %d/%d tokens（已截断后续行），请主动合并重复条目、删除过期内容或将细节拆到 memory/ 子文件。]",
+						tokens, maxTokens,
+					)
+				} else {
+					longTerm = raw
+					if pct >= memoryWarnPercent {
+						longTermNote = fmt.Sprintf(
+							"[记忆容量提醒：MEMORY.md 已使用 %d%%（约 %d/%d tokens），请在合适时机合并重复项、清理过期记录以保持精简。]",
+							pct, tokens, maxTokens,
+						)
+					}
+				}
+			}
+		}
+	}
+
+	recentNotes := strings.TrimSpace(ms.GetRecentDailyNotes(3))
+	recentTruncated := false
+	if recentNotes != "" {
+		recentNotes, recentTruncated = truncateMarkdownByTokens(recentNotes, defaultDailyNotesMaxTokens)
+	}
+
+	if longTerm == "" && longTermNote == "" && recentNotes == "" {
 		return ""
 	}
 
 	var sb strings.Builder
 
-	if longTerm != "" {
+	if longTerm != "" || longTermNote != "" {
 		sb.WriteString("## Long-term Memory\n\n")
-		sb.WriteString(longTerm)
+		if longTerm != "" {
+			sb.WriteString(longTerm)
+		}
+		if longTermNote != "" {
+			if longTerm != "" {
+				sb.WriteString("\n\n")
+			}
+			sb.WriteString(longTermNote)
+		}
 	}
 
 	if recentNotes != "" {
-		if longTerm != "" {
+		if sb.Len() > 0 {
 			sb.WriteString("\n\n---\n\n")
 		}
 		sb.WriteString("## Recent Daily Notes\n\n")
 		sb.WriteString(recentNotes)
+		if recentTruncated {
+			sb.WriteString("\n\n[近期每日笔记较长，已截断；需要完整内容可用 read_file 查看对应日期文件。]")
+		}
 	}
 
 	return sb.String()

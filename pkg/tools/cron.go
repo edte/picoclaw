@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/cron"
+	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -30,6 +32,7 @@ type CronTool struct {
 	executor              JobExecutor
 	msgBus                *bus.MessageBus
 	execTool              *ExecTool
+	workspace             string
 	allowCommand          bool
 	execEnabled           bool
 	commandAllowedRemotes []string
@@ -67,6 +70,7 @@ func NewCronTool(
 		executor:              executor,
 		msgBus:                msgBus,
 		execTool:              execTool,
+		workspace:             workspace,
 		allowCommand:          allowCommand,
 		execEnabled:           execEnabled,
 		commandAllowedRemotes: commandAllowedRemotes,
@@ -638,6 +642,16 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 			Context: bus.NewOutboundContext(channel, chatID, ""),
 			Content: output,
 		})
+		if t.workspace != "" {
+			_ = memory.RecordWakeEvent(
+				filepath.Join(t.workspace, "sessions"),
+				"cron",
+				channel,
+				chatID,
+				job.Name,
+				output,
+			)
+		}
 		return "ok"
 	}
 
@@ -657,6 +671,16 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 
 	if response != "" {
 		t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
+		if t.workspace != "" {
+			_ = memory.RecordWakeEvent(
+				filepath.Join(t.workspace, "sessions"),
+				"cron",
+				channel,
+				chatID,
+				job.Name,
+				response,
+			)
+		}
 	}
 	return "ok"
 }

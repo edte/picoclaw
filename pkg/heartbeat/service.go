@@ -19,6 +19,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/state"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
@@ -342,6 +343,16 @@ func (hs *HeartbeatService) sendResponse(response string) {
 		Context: bus.NewOutboundContext(platform, userID, ""),
 		Content: response,
 	})
+	if hs.workspace != "" {
+		_ = memory.RecordWakeEvent(
+			filepath.Join(hs.workspace, "sessions"),
+			"heartbeat",
+			platform,
+			userID,
+			"心跳巡检",
+			response,
+		)
+	}
 
 	hs.logInfof("Heartbeat result sent to %s", platform)
 }

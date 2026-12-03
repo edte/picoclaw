@@ -520,10 +520,10 @@ func TestProcessMessage_IncludesCurrentSenderInDynamicContext(t *testing.T) {
 		t.Fatal("provider did not receive any messages")
 	}
 
-	systemPrompt := provider.lastMessages[0].Content
+	volatileCtx := provider.lastMessages[len(provider.lastMessages)-2].Content
 	wantSender := "## Current Sender\nCurrent sender: Alice (ID: discord:123)"
-	if !strings.Contains(systemPrompt, wantSender) {
-		t.Fatalf("system prompt missing sender context %q:\n%s", wantSender, systemPrompt)
+	if !strings.Contains(volatileCtx, wantSender) {
+		t.Fatalf("volatile context missing sender context %q:\n%s", wantSender, volatileCtx)
 	}
 
 	lastMessage := provider.lastMessages[len(provider.lastMessages)-1]
@@ -1141,8 +1141,8 @@ func TestProcessMessage_BtwCommandRunsWithoutPersistingHistory(t *testing.T) {
 	if len(provider.lastMessages) == 0 {
 		t.Fatal("provider did not receive any messages")
 	}
-	if len(provider.lastMessages) != 4 {
-		t.Fatalf("provider messages len = %d, want 4 (system + prior history + user)", len(provider.lastMessages))
+	if len(provider.lastMessages) != 5 {
+		t.Fatalf("provider messages len = %d, want 5 (system + prior history + volatile context + user)", len(provider.lastMessages))
 	}
 
 	if !reflect.DeepEqual(provider.lastMessages[1:3], initialHistory) {
@@ -1198,12 +1198,12 @@ func TestProcessMessage_BtwCommandIncludesRequestContextAndMedia(t *testing.T) {
 		t.Fatal("provider did not receive any messages")
 	}
 
-	systemPrompt := provider.lastMessages[0].Content
-	if !strings.Contains(systemPrompt, "## Current Session\nChannel: discord\nChat ID: group-1") {
-		t.Fatalf("system prompt missing current session context:\n%s", systemPrompt)
+	volatileCtx := provider.lastMessages[len(provider.lastMessages)-2].Content
+	if !strings.Contains(volatileCtx, "## Current Session\nChannel: discord\nChat ID: group-1") {
+		t.Fatalf("volatile context missing current session context:\n%s", volatileCtx)
 	}
-	if !strings.Contains(systemPrompt, "## Current Sender\nCurrent sender: Alice (ID: discord:123)") {
-		t.Fatalf("system prompt missing current sender context:\n%s", systemPrompt)
+	if !strings.Contains(volatileCtx, "## Current Sender\nCurrent sender: Alice (ID: discord:123)") {
+		t.Fatalf("volatile context missing current sender context:\n%s", volatileCtx)
 	}
 
 	lastMessage := provider.lastMessages[len(provider.lastMessages)-1]

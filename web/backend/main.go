@@ -406,6 +406,7 @@ func main() {
 	lang := flag.String("lang", "", "Language: en (English) or zh (Chinese). Default: auto-detect from system locale")
 	console := flag.Bool("console", false, "Console mode, no GUI")
 	noPassword := flag.Bool("no-password", false, "Open the dashboard without a password on allowed networks")
+	noAutostartGateway := flag.Bool("no-autostart-gateway", false, "Attach to an externally managed gateway instead of auto-starting one")
 
 	var debug bool
 	flag.BoolVar(&debug, "d", false, "Enable debug logging")
@@ -658,6 +659,12 @@ func main() {
 	// API Routes (e.g. /api/status)
 	apiHandler = api.NewHandler(absPath)
 	apiHandler.SetDebug(debug)
+	disableGatewayAutoStart := *noAutostartGateway
+	if !disableGatewayAutoStart {
+		envVal := strings.ToLower(strings.TrimSpace(os.Getenv("PICOCLAW_NO_AUTOSTART_GATEWAY")))
+		disableGatewayAutoStart = envVal == "1" || envVal == "true" || envVal == "yes"
+	}
+	apiHandler.SetDisableGatewayAutoStart(disableGatewayAutoStart)
 	if _, err = apiHandler.EnsurePicoChannel(); err != nil {
 		logger.ErrorC("web", fmt.Sprintf("Warning: failed to ensure pico channel on startup: %v", err))
 	}

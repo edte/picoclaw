@@ -624,7 +624,7 @@ func (s *picoStreamer) updateLocked(
 		}
 	}
 
-	return s.sendLocked(ctx, content, contextUsage)
+	return s.sendLocked(ctx, content, force, contextUsage)
 }
 
 func (s *picoStreamer) updateReasoningLocked(ctx context.Context, content string, force bool) error {
@@ -647,7 +647,7 @@ func (s *picoStreamer) updateReasoningLocked(ctx context.Context, content string
 	return s.sendReasoningLocked(ctx, content)
 }
 
-func (s *picoStreamer) sendLocked(ctx context.Context, content string, contextUsage *bus.ContextUsage) error {
+func (s *picoStreamer) sendLocked(ctx context.Context, content string, final bool, contextUsage *bus.ContextUsage) error {
 	now := time.Now()
 	contentLen := len([]rune(content))
 
@@ -656,6 +656,8 @@ func (s *picoStreamer) sendLocked(ctx context.Context, content string, contextUs
 		payload := map[string]any{
 			PayloadKeyContent: content,
 			"message_id":      s.messageID,
+			"streaming":       !final,
+			"final":           final,
 		}
 		if s.modelName != "" {
 			payload[PayloadKeyModelName] = s.modelName
@@ -665,10 +667,12 @@ func (s *picoStreamer) sendLocked(ctx context.Context, content string, contextUs
 		if err := s.channel.broadcastToSession(s.chatID, outMsg); err != nil {
 			return err
 		}
-	} else if content != s.lastContent || contextUsage != nil {
+	} else if final || content != s.lastContent || contextUsage != nil {
 		payload := map[string]any{
 			PayloadKeyContent: content,
 			"message_id":      s.messageID,
+			"streaming":       !final,
+			"final":           final,
 		}
 		if s.modelName != "" {
 			payload[PayloadKeyModelName] = s.modelName

@@ -105,8 +105,9 @@ func TestBuildMessagesFromPrompt_IncludesSystemPromptOverlay(t *testing.T) {
 	if !strings.Contains(messages[0].Content, "Use child-only system instructions.") {
 		t.Fatalf("system prompt missing overlay: %q", messages[0].Content)
 	}
-	if messages[1].Role != "user" || messages[1].Content != "do child task" {
-		t.Fatalf("messages[1] = %#v, want user task", messages[1])
+	last := messages[len(messages)-1]
+	if last.Role != "user" || last.Content != "do child task" {
+		t.Fatalf("last message = %#v, want user task", last)
 	}
 }
 
@@ -118,13 +119,13 @@ func TestBuildMessagesFromPrompt_AttachesInternalPromptMetadata(t *testing.T) {
 		CurrentMessage: "hello",
 		Summary:        "prior context",
 	})
-	if len(messages) != 2 {
-		t.Fatalf("messages len = %d, want 2", len(messages))
+	if len(messages) != 3 {
+		t.Fatalf("messages len = %d, want 3 (static system + volatile context + user)", len(messages))
 	}
 
 	system := messages[0]
-	if len(system.SystemParts) < 3 {
-		t.Fatalf("system parts len = %d, want at least 3", len(system.SystemParts))
+	if len(system.SystemParts) < 1 {
+		t.Fatalf("system parts len = %d, want at least 1", len(system.SystemParts))
 	}
 	if system.SystemParts[0].PromptLayer != string(PromptLayerKernel) ||
 		system.SystemParts[0].PromptSlot != string(PromptSlotIdentity) ||
@@ -132,29 +133,17 @@ func TestBuildMessagesFromPrompt_AttachesInternalPromptMetadata(t *testing.T) {
 		t.Fatalf("static system metadata = %#v, want kernel identity", system.SystemParts[0])
 	}
 
-	var hasRuntime, hasSummary bool
-	for _, part := range system.SystemParts {
-		switch part.PromptSource {
-		case string(PromptSourceRuntime):
-			hasRuntime = true
-			if part.CacheControl != nil {
-				t.Fatalf("runtime cache control = %#v, want nil", part.CacheControl)
-			}
-		case string(PromptSourceSummary):
-			hasSummary = true
-			if part.CacheControl != nil {
-				t.Fatalf("summary cache control = %#v, want nil", part.CacheControl)
-			}
-		}
+	volatile := messages[1]
+	if volatile.PromptLayer != string(PromptLayerContext) ||
+		volatile.PromptSlot != string(PromptSlotRuntime) ||
+		volatile.PromptSource != string(PromptSourceRuntime) {
+		t.Fatalf("volatile message metadata = %#v, want context/runtime", volatile)
 	}
-	if !hasRuntime {
-		t.Fatal("system parts missing runtime prompt metadata")
-	}
-	if !hasSummary {
-		t.Fatal("system parts missing summary prompt metadata")
+	if !strings.Contains(volatile.Content, "CONTEXT_SUMMARY:") || !strings.Contains(volatile.Content, "prior context") {
+		t.Fatalf("volatile message missing summary: %q", volatile.Content)
 	}
 
-	user := messages[1]
+	user := messages[2]
 	if user.PromptLayer != string(PromptLayerTurn) ||
 		user.PromptSlot != string(PromptSlotMessage) ||
 		user.PromptSource != string(PromptSourceUserMessage) {
@@ -513,9 +502,14 @@ func TestBuildMessagesFromPrompt_VoicePromptDynamicInjection(t *testing.T) {
 				ChatID:         tc.chatID,
 				CurrentMessage: "你好",
 			})
-			got := strings.Contains(msgs[0].Content, "纯文字回复，30字以内。")
+			// Voice rules must never pollute static system prompt (keeps prefix cache shared).
+			if strings.Contains(msgs[0].Content, "纯文字回复，30字以内。") {
+				t.Fatalf("voice rule leaked into static system prompt:\n%s", msgs[0].Content)
+			}
+			volatile := msgs[len(msgs)-2].Content
+			got := strings.Contains(volatile, "纯文字回复，30字以内。")
 			if got != tc.want {
-				t.Fatalf("voice rule injected = %v, want %v\nsystem prompt:\n%s", got, tc.want, msgs[0].Content)
+				t.Fatalf("voice rule injected = %v, want %v\nvolatile context:\n%s", got, tc.want, volatile)
 			}
 			// User message itself stays clean without voice rule suffix.
 			if msgs[len(msgs)-1].Content != "你好" {
@@ -533,7 +527,7 @@ func TestBuildMessagesFromPrompt_VoicePromptDynamicInjection(t *testing.T) {
 		ChatID:         "pico:voice-abc",
 		CurrentMessage: "再来一次",
 	})
-	if !strings.Contains(msgsUpdated[0].Content, "改后的语音规则") {
-		t.Fatalf("updated VOICE.md not reflected:\n%s", msgsUpdated[0].Content)
+	if !strings.Contains(msgsUpdated[len(msgsUpdated)-2].Content, "改后的语音规则") {
+		t.Fatalf("updated VOICE.md not reflected in volatile context:\n%s", msgsUpdated[len(msgsUpdated)-2].Content)
 	}
 }

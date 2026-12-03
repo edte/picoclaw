@@ -20,6 +20,7 @@ type Handler struct {
 	serverAllowLocalhostBypass bool
 	serverTrustedProxyCIDRs    []string
 	debug                      bool
+	disableGatewayAutoStart    bool
 	workspaceMu                sync.Mutex
 	sessionMetaMu              sync.Mutex
 	sessionEvents              *sessionEventNotifier
@@ -75,6 +76,10 @@ func (h *Handler) SetDebug(debug bool) {
 	h.debug = debug
 }
 
+func (h *Handler) SetDisableGatewayAutoStart(disable bool) {
+	h.disableGatewayAutoStart = disable
+}
+
 // RegisterRoutes binds all API endpoint handlers to the ServeMux.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Config CRUD
@@ -118,6 +123,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 
 	// WeChat QR login flow
 	h.registerWeixinRoutes(mux)
+
+	// Mijia QR login proxy (keeps open-xiaoai-bridge :9092 loopback-only)
+	h.registerMijiaProxyRoutes(mux)
 
 	// WeCom QR login flow
 	h.registerWecomRoutes(mux)

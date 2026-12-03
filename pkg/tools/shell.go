@@ -1135,6 +1135,17 @@ func expandPowerShellEnvVars(cmd string) string {
 	})
 }
 
+var protectedSecretCommandPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`\.security(?:\.yml|-before-[^\s"']+)`),
+	regexp.MustCompile(`(?:launcher|mijia|picoclaw)/auth\.json`),
+	regexp.MustCompile(`open-xiaoai-bridge/app/config\.py`),
+	regexp.MustCompile(`\bsecrets\.key\b`),
+	regexp.MustCompile(`\bsecrets\.tar\.gz\.enc\b`),
+	regexp.MustCompile(`\blauncher-auth\.db\b`),
+	regexp.MustCompile(`\bid_ed25519\b`),
+	regexp.MustCompile(`\bid_rsa\b`),
+}
+
 func (t *ExecTool) guardCommand(command, cwd string) string {
 	cmd := strings.TrimSpace(command)
 	lower := strings.ToLower(cmd)
@@ -1278,6 +1289,14 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 			if strings.HasPrefix(rel, "..") {
 				return "Command blocked by safety guard (path outside working dir)"
 			}
+		}
+	}
+
+	// Always block shell access to host secret files and privileged configs,
+	// even if custom allow patterns or unrestricted workspace are configured.
+	for _, pattern := range protectedSecretCommandPatterns {
+		if pattern.MatchString(lower) {
+			return "Command blocked by safety guard (access to protected secret/privileged file is not allowed)"
 		}
 	}
 

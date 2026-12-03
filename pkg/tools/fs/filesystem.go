@@ -36,6 +36,42 @@ func IsAllowedPath(path string, patterns []*regexp.Regexp) bool {
 	return isAllowedPath(path, patterns)
 }
 
+// IsProtectedSecretPath reports whether path targets a host secret or
+// privileged executable config file that LLM tools must never read or modify
+// (inspired by HCHogan/max's host-keyed secret isolation).
+func IsProtectedSecretPath(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	candidates := []string{filepath.Clean(path)}
+	if abs, err := filepath.Abs(path); err == nil {
+		candidates = appendUniquePath(candidates, filepath.Clean(abs))
+	}
+	if resolved, err := resolvePathAgainstExistingAncestor(candidates[len(candidates)-1]); err == nil {
+		candidates = appendUniquePath(candidates, filepath.Clean(resolved))
+	}
+
+	for _, c := range candidates {
+		slash := strings.ToLower(filepath.ToSlash(c))
+		base := strings.ToLower(filepath.Base(c))
+
+		switch base {
+		case ".security.yml", "launcher-auth.db", "secrets.key", "secrets.tar.gz.enc", "id_ed25519", "id_rsa":
+			return true
+		}
+		if strings.HasPrefix(base, ".security") && (strings.HasSuffix(base, ".yml") || strings.Contains(base, "before")) {
+			return true
+		}
+		if base == "auth.json" && (strings.Contains(slash, "/picoclaw/") || strings.Contains(slash, "/launcher/") || strings.Contains(slash, "/mijia/")) {
+			return true
+		}
+		if strings.HasSuffix(slash, "/open-xiaoai-bridge/app/config.py") || strings.HasSuffix(slash, "/app/config.py") && strings.Contains(slash, "xiaoai") {
+			return true
+		}
+	}
+	return false
+}
+
 func validatePathWithAllowPaths(
 	path, workspace string,
 	restrict bool,
@@ -58,6 +94,10 @@ func validatePathWithAllowPaths(
 		if err != nil {
 			return "", fmt.Errorf("failed to resolve file path: %w", err)
 		}
+	}
+
+	if IsProtectedSecretPath(absPath) {
+		return "", fmt.Errorf("access denied: %s is a protected secret/privileged file", filepath.Base(absPath))
 	}
 
 	if restrict {
@@ -1217,17 +1257,62 @@ func (w *whitelistFs) Open(path string) (fs.File, error) {
 	return w.sandbox.Open(path)
 }
 
+// secretGuardedFs wraps any fileSystem to block LLM file tools from reading or
+// writing host secret files or privileged root-executed configs.
+type secretGuardedFs struct {
+	inner fileSystem
+}
+
+func (g *secretGuardedFs) check(path string) error {
+	if IsProtectedSecretPath(path) {
+		return fmt.Errorf("access denied: %s is a protected secret/privileged file", filepath.Base(path))
+	}
+	return nil
+}
+
+func (g *secretGuardedFs) ReadFile(path string) ([]byte, error) {
+	if err := g.check(path); err != nil {
+		return nil, err
+	}
+	return g.inner.ReadFile(path)
+}
+
+func (g *secretGuardedFs) WriteFile(path string, data []byte) error {
+	if err := g.check(path); err != nil {
+		return err
+	}
+	return g.inner.WriteFile(path, data)
+}
+
+func (g *secretGuardedFs) ReadDir(path string) ([]os.DirEntry, error) {
+	if err := g.check(path); err != nil {
+		return nil, err
+	}
+	return g.inner.ReadDir(path)
+}
+
+func (g *secretGuardedFs) Open(path string) (fs.File, error) {
+	if err := g.check(path); err != nil {
+		return nil, err
+	}
+	return g.inner.Open(path)
+}
+
 // buildFs returns the appropriate fileSystem implementation based on restriction
 // settings and optional path whitelist patterns.
 func buildFs(workspace string, restrict bool, patterns []*regexp.Regexp) fileSystem {
+	var base fileSystem
 	if !restrict {
-		return &hostFs{}
+		base = &hostFs{}
+	} else {
+		sandbox := &sandboxFs{workspace: workspace}
+		if len(patterns) > 0 {
+			base = &whitelistFs{sandbox: sandbox, patterns: patterns}
+		} else {
+			base = sandbox
+		}
 	}
-	sandbox := &sandboxFs{workspace: workspace}
-	if len(patterns) > 0 {
-		return &whitelistFs{sandbox: sandbox, patterns: patterns}
-	}
-	return sandbox
+	return &secretGuardedFs{inner: base}
 }
 
 // Helper to get a safe relative path for os.Root usage

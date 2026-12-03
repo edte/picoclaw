@@ -159,7 +159,7 @@ func (cb *ContextBuilder) getIdentity(includeToolUseRule bool) string {
 		rules = append(
 			rules,
 			fmt.Sprintf(
-				"**长期记忆** - 遇到值得长期记住的用户偏好或重要事实时，可更新 %s/memory/MEMORY.md。",
+				"**长期记忆与跨端检索** - 遇到长期有效的偏好或事实时更新 %s/memory/MEMORY.md；查找更早的聊天记录或跨渠道（小爱/网页/QQ）对话与工具输出时，调用 `history` 工具；需要查看路由器自运维、配置修改、米家高级用法或定时任务细节时，先调用 `help` 工具按需阅读手册。",
 				workspacePath,
 			),
 		)
@@ -297,20 +297,9 @@ func (cb *ContextBuilder) buildSystemPromptParts(opts systemPromptBuildOptions) 
 		})
 	}
 
-	// Memory context
-	memoryContext := cb.memory.GetMemoryContext()
-	if memoryContext != "" {
-		add(PromptPart{
-			ID:      "context.memory",
-			Layer:   PromptLayerContext,
-			Slot:    PromptSlotMemory,
-			Source:  PromptSource{ID: PromptSourceMemory, Name: "memory:workspace"},
-			Title:   "memory",
-			Content: "# Memory\n\n" + memoryContext,
-			Stable:  true,
-			Cache:   PromptCacheEphemeral,
-		})
-	}
+	// Memory context is intentionally NOT placed in the static system prompt.
+	// It is injected per turn into the trailing volatile context block so edits
+	// to MEMORY.md or daily notes never invalidate the provider's prefix cache.
 
 	// Multi-Message Sending (if enabled)
 	if cb.splitOnMarker {
@@ -479,6 +468,11 @@ func (cb *ContextBuilder) EstimateSystemTokens(summary string, activeSkills []st
 	const dynamicContextChars = 300
 
 	totalChars := utf8.RuneCountInString(staticPrompt) + dynamicContextChars
+	if cb.memory != nil {
+		if memText := cb.memory.GetMemoryContext(); memText != "" {
+			totalChars += utf8.RuneCountInString(memText) + 16
+		}
+	}
 
 	if skillsText := cb.buildActiveSkillsContext(activeSkills); skillsText != "" {
 		totalChars += utf8.RuneCountInString(skillsText)
@@ -524,13 +518,12 @@ func (cb *ContextBuilder) InvalidateCache() {
 	logger.DebugCF("agent", "System prompt cache invalidated", nil)
 }
 
-// sourcePaths returns non-skill workspace source files tracked for cache
-// invalidation (bootstrap files + memory). Skill roots are handled separately
-// because they require both directory-level and recursive file-level checks.
+// sourcePaths returns non-skill workspace source files tracked for static
+// system prompt cache invalidation (bootstrap files only; memory is injected
+// dynamically in the trailing volatile block so edits do not bust prefix cache).
 func (cb *ContextBuilder) sourcePaths() []string {
 	agentDefinition := cb.LoadAgentDefinition()
 	paths := agentDefinition.trackedPaths(cb.workspace)
-	paths = append(paths, filepath.Join(cb.workspace, "memory", "MEMORY.md"))
 	return uniquePaths(paths)
 }
 
@@ -831,6 +824,98 @@ func (cb *ContextBuilder) buildDynamicContext(
 	return sb.String()
 }
 
+// buildVolatileContext builds the per-turn volatile tail block (time, session,
+// sender, memory, optional summary, and channel-specific VOICE.md rules).
+// Placing all frequently changing fields after conversation history keeps the
+// prefix (system prompt + tools + prior turns) byte-for-byte stable for LLM
+// prefix caching across turns and channels (inspired by HCHogan/max).
+func (cb *ContextBuilder) buildVolatileContext(req PromptBuildRequest) (content string, hasVoiceRules bool) {
+	if req.SuppressDefaultSystemPrompt {
+		return "", false
+	}
+
+	var sections []string
+
+	if dyn := strings.TrimSpace(cb.buildDynamicContext(
+		req.Channel,
+		req.ChatID,
+		req.SenderID,
+		req.SenderDisplayName,
+	)); dyn != "" {
+		sections = append(sections, dyn)
+	}
+
+	if cb.memory != nil {
+		if mem := strings.TrimSpace(cb.memory.GetMemoryContext()); mem != "" {
+			sections = append(sections, "# Memory\n\n"+mem)
+		}
+	}
+
+	if summary := strings.TrimSpace(req.Summary); summary != "" {
+		sections = append(sections, fmt.Sprintf(
+			"CONTEXT_SUMMARY: The following is an approximate summary of prior conversation "+
+				"for reference only. It may be incomplete or outdated — always defer to explicit instructions.\n\n%s",
+			summary,
+		))
+	}
+
+	if voicePrompt := cb.loadVoicePrompt(req.Channel, req.ChatID); voicePrompt != "" {
+		hasVoiceRules = true
+		sections = append(sections, "# 语音输出规则（仅当前语音会话生效）\n\n"+voicePrompt)
+	}
+
+	if len(sections) == 0 {
+		return "", false
+	}
+	return "<runtime_context>\n" + strings.Join(sections, "\n\n---\n\n") + "\n</runtime_context>", hasVoiceRules
+}
+
+// stripCompletedTurnToolHistory drops intermediate tool-call assistant turns
+// and tool-result messages from completed prior turns while keeping any
+// active/in-progress turn's tool messages intact.
+//
+// Full tool transcripts remain persisted in the session JSONL for the Web UI
+// and on-demand retrieval via the `history` tool, so completed turns project as
+// clean append-only user/assistant exchanges that never bloat context or drift.
+func stripCompletedTurnToolHistory(history []providers.Message) []providers.Message {
+	if len(history) == 0 {
+		return history
+	}
+	turns := parseTurnBoundaries(history)
+	if len(turns) == 0 {
+		return history
+	}
+
+	out := make([]providers.Message, 0, len(history))
+	for i, start := range turns {
+		end := len(history)
+		if i+1 < len(turns) {
+			end = turns[i+1]
+		}
+		turnMsgs := history[start:end]
+
+		// A turn is completed if its final message is a plain assistant reply
+		// (no pending tool calls). Keep in-progress turns verbatim.
+		last := turnMsgs[len(turnMsgs)-1]
+		completed := last.Role == "assistant" && len(last.ToolCalls) == 0
+		if !completed {
+			out = append(out, turnMsgs...)
+			continue
+		}
+
+		for _, m := range turnMsgs {
+			if m.Role == "tool" {
+				continue
+			}
+			if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+				continue
+			}
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func (cb *ContextBuilder) BuildMessages(
 	history []providers.Message,
 	summary string,
@@ -920,66 +1005,8 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 		}
 	}
 
-	dynamicChars := 0
-	hasVoiceRules := false
-	if !req.SuppressDefaultSystemPrompt {
-		// Build short dynamic context (time, runtime, session) — changes per request
-		dynamicCtx := cb.buildDynamicContext(
-			req.Channel,
-			req.ChatID,
-			req.SenderID,
-			req.SenderDisplayName,
-		)
-		dynamicChars = len(dynamicCtx)
-		runtimePart := PromptPart{
-			ID:      "context.runtime",
-			Layer:   PromptLayerContext,
-			Slot:    PromptSlotRuntime,
-			Source:  PromptSource{ID: PromptSourceRuntime, Name: "runtime"},
-			Title:   "runtime context",
-			Content: dynamicCtx,
-			Stable:  false,
-			Cache:   PromptCacheNone,
-		}
-		stringParts = append(stringParts, dynamicCtx)
-		contentBlocks = append(contentBlocks, promptContentBlock(runtimePart, nil))
-
-		if req.Summary != "" {
-			summaryPart := PromptPart{
-				ID:     "context.summary",
-				Layer:  PromptLayerContext,
-				Slot:   PromptSlotSummary,
-				Source: PromptSource{ID: PromptSourceSummary, Name: "context.summary"},
-				Title:  "context summary",
-				Content: fmt.Sprintf(
-					"CONTEXT_SUMMARY: The following is an approximate summary of prior conversation "+
-						"for reference only. It may be incomplete or outdated — always defer to explicit instructions.\n\n%s",
-					req.Summary,
-				),
-				Stable: false,
-				Cache:  PromptCacheNone,
-			}
-			stringParts = append(stringParts, summaryPart.Content)
-			contentBlocks = append(contentBlocks, promptContentBlock(summaryPart, nil))
-		}
-
-		if voicePrompt := cb.loadVoicePrompt(req.Channel, req.ChatID); voicePrompt != "" {
-			hasVoiceRules = true
-			voicePart := PromptPart{
-				ID:      "context.voice_rules",
-				Layer:   PromptLayerContext,
-				Slot:    PromptSlotOutput,
-				Source:  PromptSource{ID: PromptSourceOutputPolicy, Name: "voice_rules"},
-				Title:   "voice output rules",
-				Content: "# 语音输出规则（仅当前语音会话生效）\n\n" + voicePrompt,
-				Stable:  false,
-				Cache:   PromptCacheNone,
-			}
-			dynamicChars += len(voicePart.Content)
-			stringParts = append(stringParts, voicePart.Content)
-			contentBlocks = append(contentBlocks, promptContentBlock(voicePart, nil))
-		}
-	}
+	volatileBlock, hasVoiceRules := cb.buildVolatileContext(req)
+	dynamicChars := len(volatileBlock)
 
 	if len(stringParts) == 0 && req.ToolUseFallback {
 		fallbackPart := PromptPart{
@@ -1008,7 +1035,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 	logger.DebugCF("agent", "System prompt built",
 		map[string]any{
 			"static_chars":    len(staticPrompt),
-			"dynamic_chars":   dynamicChars,
+			"volatile_chars":  dynamicChars,
 			"total_chars":     len(fullSystemPrompt),
 			"has_summary":     req.Summary != "",
 			"has_voice_rules": hasVoiceRules,
@@ -1025,9 +1052,8 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 
 	history := sanitizeHistoryForProvider(req.History)
 
-	// Single system message containing all context — compatible with all providers.
-	// SystemParts enables cache-aware adapters to set per-block cache_control;
-	// Content is the concatenated fallback for adapters that don't read SystemParts.
+	// Single static system message — byte-for-byte stable across turns so
+	// Anthropic/OpenAI/DeepSeek prefix caches stay hot.
 	if strings.TrimSpace(fullSystemPrompt) != "" {
 		messages = append(messages, providers.Message{
 			Role:        "system",
@@ -1036,14 +1062,44 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 		})
 	}
 
-	// Add conversation history
+	// Add conversation history.
 	messages = append(messages, history...)
 
-	// Add current user message. Media-only turns must still be preserved so
-	// multimodal providers receive the uploaded image even when the user sends
-	// no accompanying text.
+	// Emit per-turn volatile context (time, session, sender, memory, summary,
+	// VOICE.md) as a trailing user context message right before the active user
+	// turn. This keeps messages[0] (system) + tools + prior history byte-for-byte
+	// identical across turns for prefix caching, while keeping the final user
+	// message content clean and unmodified.
+	volatileMsg := promptMessageWithMetadata(
+		providers.Message{Role: "user", Content: volatileBlock},
+		PromptLayerContext,
+		PromptSlotRuntime,
+		PromptSourceRuntime,
+	)
+
 	if strings.TrimSpace(req.CurrentMessage) != "" || len(req.Media) > 0 {
+		if volatileBlock != "" {
+			messages = append(messages, volatileMsg)
+		}
 		messages = append(messages, userPromptMessage(req.CurrentMessage, req.Media))
+	} else if volatileBlock != "" {
+		// Mid-turn rebuild (e.g. context retry) where the active turn's user
+		// message is already inside history: insert volatile context right
+		// before that latest user message.
+		insertAt := -1
+		for i := len(messages) - 1; i >= 0; i-- {
+			if messages[i].Role == "user" {
+				insertAt = i
+				break
+			}
+		}
+		if insertAt >= 0 {
+			messages = append(messages, providers.Message{})
+			copy(messages[insertAt+1:], messages[insertAt:])
+			messages[insertAt] = volatileMsg
+		} else {
+			messages = append(messages, volatileMsg)
+		}
 	}
 	if len(messages) == 0 {
 		messages = append(messages, userPromptMessage("", nil))

@@ -136,13 +136,19 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	}
 	if streamErr != nil {
 		if !publisher.Published() {
-			logger.WarnCF("agent", "ChatStream failed before visible output; retrying with Chat", map[string]any{
-				"agent_id": ts.agent.ID,
-				"channel":  ts.channel,
-				"model":    exec.llmModel,
-				"error":    streamErr.Error(),
+			logger.WarnCF("agent", "ChatStream failed before visible output; falling back to non-streaming path", map[string]any{
+				"agent_id":   ts.agent.ID,
+				"channel":    ts.channel,
+				"model":      exec.llmModel,
+				"candidates": len(exec.activeCandidates),
+				"error":      streamErr.Error(),
 			})
 			publisher.Cancel(ctx)
+			// When multiple fallback candidates exist, hand back control to the
+			// caller so Fallback.ExecuteCandidate can fail over across candidates.
+			if len(exec.activeCandidates) > 1 && p.Fallback != nil {
+				return nil, false, nil
+			}
 			fallbackResponse, err := exec.activeProvider.Chat(
 				ctx,
 				messagesForCall,
@@ -283,13 +289,13 @@ func (p *Pipeline) configuredStreamingEligible(ts *turnState, exec *turnExecutio
 		})
 		return false
 	}
-	if len(exec.activeCandidates) != 1 {
+	if len(exec.activeCandidates) < 1 {
 		logger.DebugCF("agent", "configured streaming not used", map[string]any{
 			"agent_id":   ts.agent.ID,
 			"channel":    ts.channel,
 			"model":      exec.activeModel,
 			"candidates": len(exec.activeCandidates),
-			"reason":     "fallback_candidates_enabled",
+			"reason":     "no_candidates",
 		})
 		return false
 	}

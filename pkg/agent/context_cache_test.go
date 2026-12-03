@@ -100,25 +100,30 @@ func TestSingleSystemMessage(t *testing.T) {
 				t.Errorf("last message should be user, got %s", msgs[len(msgs)-1].Role)
 			}
 
-			// System message must contain identity (static) and time (dynamic)
+			// System message must remain static (no minute-level dynamic time/summary).
 			sys := msgs[0].Content
-			if !strings.Contains(sys, "picoclaw") {
-				t.Error("system message missing identity")
+			if !strings.Contains(sys, "工作区路径") {
+				t.Error("system message missing workspace identity")
 			}
-			if !strings.Contains(sys, "Current Time") {
-				t.Error("system message missing dynamic time context")
+			if strings.Contains(sys, "Current Time") {
+				t.Error("static system message should not contain volatile Current Time")
+			}
+			// Volatile context lives in the trailing context message before the user message.
+			volatile := msgs[len(msgs)-2].Content
+			if !strings.Contains(volatile, "Current Time") {
+				t.Error("volatile context message missing dynamic time context")
 			}
 
 			// Summary handling
 			if tt.summary != "" {
-				if !strings.Contains(sys, "CONTEXT_SUMMARY:") {
-					t.Error("summary present but CONTEXT_SUMMARY prefix missing")
+				if !strings.Contains(volatile, "CONTEXT_SUMMARY:") {
+					t.Error("summary present but CONTEXT_SUMMARY prefix missing in volatile context")
 				}
-				if !strings.Contains(sys, tt.summary[:20]) {
-					t.Error("summary content not found in system message")
+				if !strings.Contains(volatile, tt.summary[:20]) {
+					t.Error("summary content not found in volatile context")
 				}
 			} else {
-				if strings.Contains(sys, "CONTEXT_SUMMARY:") {
+				if strings.Contains(volatile, "CONTEXT_SUMMARY:") {
 					t.Error("CONTEXT_SUMMARY should not appear without summary")
 				}
 			}
@@ -169,20 +174,20 @@ func TestBuildMessages_CurrentSenderDynamicContext(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			msgs := cb.BuildMessages(nil, "", "hello", nil, "discord", "chat1", tt.senderID, tt.senderDisplayName)
-			sys := msgs[0].Content
+			volatile := msgs[len(msgs)-2].Content
 
 			if tt.wantSection {
-				if !strings.Contains(sys, "## Current Sender") {
-					t.Fatalf("system prompt missing Current Sender section:\n%s", sys)
+				if !strings.Contains(volatile, "## Current Sender") {
+					t.Fatalf("volatile context missing Current Sender section:\n%s", volatile)
 				}
-				if !strings.Contains(sys, tt.wantLine) {
-					t.Fatalf("system prompt missing sender line %q:\n%s", tt.wantLine, sys)
+				if !strings.Contains(volatile, tt.wantLine) {
+					t.Fatalf("volatile context missing sender line %q:\n%s", tt.wantLine, volatile)
 				}
 				return
 			}
 
-			if strings.Contains(sys, "## Current Sender") {
-				t.Fatalf("system prompt should omit Current Sender section:\n%s", sys)
+			if strings.Contains(volatile, "## Current Sender") {
+				t.Fatalf("volatile context should omit Current Sender section:\n%s", volatile)
 			}
 		})
 	}
@@ -206,13 +211,6 @@ func TestMtimeAutoInvalidation(t *testing.T) {
 			contentV1:  "# Original Agent",
 			contentV2:  "# Updated Agent",
 			checkField: "Updated Agent",
-		},
-		{
-			name:       "memory file change",
-			file:       "memory/MEMORY.md",
-			contentV1:  "# Memory\nUser likes Go.",
-			contentV2:  "# Memory\nUser likes Rust.",
-			checkField: "User likes Rust",
 		},
 	}
 
@@ -346,12 +344,6 @@ func TestNewFileCreationInvalidatesCache(t *testing.T) {
 			file:       "SOUL.md",
 			content:    "# Soul\nBe kind and helpful.",
 			checkField: "Be kind and helpful",
-		},
-		{
-			name:       "new memory file",
-			file:       "memory/MEMORY.md",
-			content:    "# Memory\nUser prefers dark mode.",
-			checkField: "User prefers dark mode",
 		},
 	}
 
@@ -723,11 +715,11 @@ func TestBuildMessages_IncludesMediaOnlyCurrentMessage(t *testing.T) {
 		"",
 	)
 
-	if len(msgs) != 2 {
-		t.Fatalf("len(msgs) = %d, want 2", len(msgs))
+	if len(msgs) != 3 {
+		t.Fatalf("len(msgs) = %d, want 3", len(msgs))
 	}
 
-	userMsg := msgs[1]
+	userMsg := msgs[len(msgs)-1]
 	if userMsg.Role != "user" {
 		t.Fatalf("userMsg.Role = %q, want %q", userMsg.Role, "user")
 	}

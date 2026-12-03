@@ -168,6 +168,10 @@ func registerSharedTools(
 		if apiBase, apiKey, ok := resolveDeepSeekBalanceConfig(cfg); ok {
 			agent.Tools.Register(tools.NewDeepSeekBalanceTool(apiBase, apiKey))
 		}
+		if strings.TrimSpace(agent.Workspace) != "" {
+			agent.Tools.Register(tools.NewHistoryTool(agent.Workspace))
+			agent.Tools.Register(tools.NewHelpTool(agent.Workspace))
+		}
 
 		// Message tool
 		if cfg.Tools.IsToolEnabled("message") {

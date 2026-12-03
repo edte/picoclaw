@@ -342,6 +342,14 @@ func (h *Handler) TryAutoStartGateway() {
 		return
 	}
 
+	if h.disableGatewayAutoStart {
+		gateway.mu.Lock()
+		refreshPicoTokensLocked(h.configPath)
+		gateway.mu.Unlock()
+		logger.InfoC("gateway", "Skip auto-starting gateway: external gateway management enabled (-no-autostart-gateway)")
+		return
+	}
+
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
 

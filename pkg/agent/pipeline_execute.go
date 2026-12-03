@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/constants"
@@ -19,6 +21,110 @@ import (
 	"github.com/sipeed/picoclaw/pkg/tools"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
+
+const (
+	// maxToolOutputBytes caps a single tool result injected into the LLM context
+	// (head 6 KiB + tail 6 KiB, full content spilled to /tmp/picoclaw-tool-out/).
+	maxToolOutputBytes    = 12 * 1024
+	toolOutputHeadBytes   = 6 * 1024
+	toolOutputTailBytes   = 6 * 1024
+	toolOutputSpillMaxAge = 2 * time.Hour
+)
+
+func toolOutputSpillDir() string {
+	return filepath.Join(os.TempDir(), "picoclaw-tool-out")
+}
+
+func truncateUTF8Prefix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+func truncateUTF8Suffix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	start := len(s) - maxBytes
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	return s[start:]
+}
+
+func sanitizeSpillToken(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "tool"
+	}
+	if b.Len() > 24 {
+		return b.String()[:24]
+	}
+	return b.String()
+}
+
+// truncateToolOutputForLLM bounds oversized tool outputs with head+tail keeping
+// and writes the complete raw output to a temporary file so the model can read
+// specific ranges with read_file when needed (inspired by HCHogan/max).
+func truncateToolOutputForLLM(toolName, toolCallID, content string) string {
+	if len(content) <= maxToolOutputBytes {
+		return content
+	}
+
+	head := truncateUTF8Prefix(content, toolOutputHeadBytes)
+	tail := truncateUTF8Suffix(content, toolOutputTailBytes)
+	omitted := len(content) - len(head) - len(tail)
+	if omitted <= 0 {
+		return content
+	}
+
+	spillDir := toolOutputSpillDir()
+	spillNote := ""
+	if err := os.MkdirAll(spillDir, 0o700); err == nil {
+		// Lazily prune expired spill files so /tmp stays bounded on the router.
+		if entries, err := os.ReadDir(spillDir); err == nil {
+			cutoff := time.Now().Add(-toolOutputSpillMaxAge)
+			for _, e := range entries {
+				if e.IsDir() {
+					continue
+				}
+				if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+					_ = os.Remove(filepath.Join(spillDir, e.Name()))
+				}
+			}
+		}
+		filename := fmt.Sprintf(
+			"%s-%d-%s.txt",
+			sanitizeSpillToken(toolName),
+			time.Now().Unix(),
+			sanitizeSpillToken(toolCallID),
+		)
+		spillPath := filepath.Join(spillDir, filename)
+		if err := os.WriteFile(spillPath, []byte(content), 0o600); err == nil {
+			spillNote = fmt.Sprintf("；完整内容已保存至 %s（可用 read_file 分段查看）", spillPath)
+		}
+	}
+
+	return fmt.Sprintf(
+		"%s\n\n... [工具 %s 输出过长，共 %d 字节，中间省略 %d 字节%s] ...\n\n%s",
+		head,
+		toolName,
+		len(content),
+		omitted,
+		spillNote,
+		tail,
+	)
+}
 
 func toolErrorSummary(result *tools.ToolResult) string {
 	if result == nil || !result.IsError {
@@ -304,6 +410,7 @@ toolLoop:
 						}
 						toolResultMedia = append(toolResultMedia, hookResult.Media...)
 					}
+					contentForLLM = truncateToolOutputForLLM(toolName, tc.ID, contentForLLM)
 					toolResultMsg := toolResultPromptMessage(contentForLLM, tc.ID, toolResultMedia)
 
 					al.emitEvent(
@@ -689,6 +796,7 @@ toolLoop:
 		if al.cfg.Tools.IsFilterSensitiveDataEnabled() {
 			contentForLLM = al.cfg.FilterSensitiveData(contentForLLM)
 		}
+		contentForLLM = truncateToolOutputForLLM(toolName, toolCallID, contentForLLM)
 
 		var toolResultMedia []string
 		if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {

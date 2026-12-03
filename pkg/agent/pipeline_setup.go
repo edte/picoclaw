@@ -30,13 +30,17 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 		}
 	}
 	ts.captureRestorePoint(history, summary)
+	// Design-level amnesia for completed prior turns' bulky tool transcripts:
+	// keep full history in JSONL (for Web UI & `history` tool), while projecting
+	// clean user/assistant exchanges to the LLM for cache stability and lean tokens.
+	promptHistory := stripCompletedTurnToolHistory(history)
 
 	contextualSkills := ts.activeSkills
 	if ts.agent.ContextBuilder != nil {
 		contextualSkills = ts.agent.ContextBuilder.ResolveActiveSkillsForContext(ts.activeSkills)
 	}
 	ts.recordSkillContextSnapshot(skillContextTriggerInitialBuild, contextualSkills)
-	initialPromptReq := promptBuildRequestForTurn(ts, history, summary, ts.userMessage, ts.media, cfg)
+	initialPromptReq := promptBuildRequestForTurn(ts, promptHistory, summary, ts.userMessage, ts.media, cfg)
 	initialPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
 	messages := ts.agent.ContextBuilder.BuildMessagesFromPrompt(initialPromptReq)
 	currentTurnStart := len(messages)
@@ -67,7 +71,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 				Budget:     ts.agent.ContextWindow,
 				MaxTokens:  ts.agent.MaxTokens,
 			}); err == nil && resp != nil {
-				history = resp.History
+				history = stripCompletedTurnToolHistory(resp.History)
 				summary = resp.Summary
 			}
 			originalHistoryCount := len(history)
@@ -127,7 +131,14 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 		ts.ingestMessage(ctx, p.al, rootMsg)
 	}
 
-	activeCandidates, activeModel, usedLight := p.al.selectCandidates(ts.agent, ts.userMessage, messages)
+	activeCandidates, activeModel, usedLight := p.al.selectCandidatesForTurn(
+		ts.agent,
+		ts.channel,
+		ts.chatID,
+		ts.userMessage,
+		ts.media,
+		history,
+	)
 	activeProvider := ts.agent.Provider
 	if usedLight && ts.agent.LightProvider != nil {
 		activeProvider = ts.agent.LightProvider

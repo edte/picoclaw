@@ -308,7 +308,68 @@ func (al *AgentLoop) selectCandidates(
 	userMsg string,
 	history []providers.Message,
 ) (candidates []providers.FallbackCandidate, model string, usedLight bool) {
+	return al.selectCandidatesForTurn(agent, "", "", userMsg, nil, history)
+}
+
+// voiceHeavyScoreThreshold is the higher complexity bar required before a
+// voice session escalates from the fast direct light model to the primary model.
+const voiceHeavyScoreThreshold = 0.70
+
+func (al *AgentLoop) selectCandidatesForTurn(
+	agent *AgentInstance,
+	channel, chatID string,
+	userMsg string,
+	media []string,
+	history []providers.Message,
+) (candidates []providers.FallbackCandidate, model string, usedLight bool) {
 	if agent.Router == nil || len(agent.LightCandidates) == 0 {
+		return agent.Candidates, resolvedCandidateModel(agent.Candidates, agent.Model), false
+	}
+
+	lightModelName := strings.TrimSpace(agent.Router.LightModel())
+
+	// 1. Voice sessions: strongly prefer the fast direct light model so voice
+	// latency stays low and prefix cache stays warm, escalating only for images
+	// or explicitly heavy prompts (code blocks / long text).
+	if isVoiceSession(channel, chatID) {
+		if len(media) > 0 {
+			logger.InfoCF("agent", "Model routing: voice turn with media routed to primary model", map[string]any{
+				"agent_id": agent.ID,
+				"channel":  channel,
+				"chat_id":  chatID,
+			})
+			return agent.Candidates, resolvedCandidateModel(agent.Candidates, agent.Model), false
+		}
+		_, _, score := agent.Router.SelectModel(userMsg, nil, agent.Model)
+		if score < voiceHeavyScoreThreshold {
+			logger.InfoCF("agent", "Model routing: voice turn sticky on light model", map[string]any{
+				"agent_id":    agent.ID,
+				"chat_id":     chatID,
+				"light_model": lightModelName,
+				"score":       score,
+				"threshold":   voiceHeavyScoreThreshold,
+			})
+			return agent.LightCandidates, resolvedCandidateModel(agent.LightCandidates, lightModelName), true
+		}
+		logger.InfoCF("agent", "Model routing: complex voice turn escalated to primary model", map[string]any{
+			"agent_id":  agent.ID,
+			"chat_id":   chatID,
+			"score":     score,
+			"threshold": voiceHeavyScoreThreshold,
+		})
+		return agent.Candidates, resolvedCandidateModel(agent.Candidates, agent.Model), false
+	}
+
+	// 2. Non-voice sessions (Web/QQ): once a session has already used the primary
+	// model, stay sticky on it for follow-up turns so we don't thrash between
+	// providers and bust the warm prefix cache.
+	if sessionStickyOnPrimary(history, agent.Model, lightModelName) {
+		logger.DebugCF("agent", "Model routing: session sticky on primary model to preserve prefix cache", map[string]any{
+			"agent_id": agent.ID,
+			"channel":  channel,
+			"chat_id":  chatID,
+			"model":    agent.Model,
+		})
 		return agent.Candidates, resolvedCandidateModel(agent.Candidates, agent.Model), false
 	}
 
@@ -326,11 +387,38 @@ func (al *AgentLoop) selectCandidates(
 	logger.InfoCF("agent", "Model routing: light model selected",
 		map[string]any{
 			"agent_id":    agent.ID,
-			"light_model": agent.Router.LightModel(),
+			"light_model": lightModelName,
 			"score":       score,
 			"threshold":   agent.Router.Threshold(),
 		})
-	return agent.LightCandidates, resolvedCandidateModel(agent.LightCandidates, agent.Router.LightModel()), true
+	return agent.LightCandidates, resolvedCandidateModel(agent.LightCandidates, lightModelName), true
+}
+
+func sessionStickyOnPrimary(history []providers.Message, primaryModel, lightModel string) bool {
+	if len(history) == 0 {
+		return false
+	}
+	lightModel = strings.ToLower(strings.TrimSpace(lightModel))
+	primaryModel = strings.ToLower(strings.TrimSpace(primaryModel))
+	for i := len(history) - 1; i >= 0; i-- {
+		m := history[i]
+		if m.Role != "assistant" {
+			continue
+		}
+		used := strings.ToLower(strings.TrimSpace(m.ModelName))
+		if used == "" {
+			return false
+		}
+		if lightModel != "" && (used == lightModel || strings.HasSuffix(used, "/"+lightModel)) {
+			return false
+		}
+		if primaryModel != "" && (used == primaryModel || strings.HasSuffix(used, "/"+primaryModel)) {
+			return true
+		}
+		// Any non-light model used previously (e.g. flagship manual switch) stays on primary tier.
+		return true
+	}
+	return false
 }
 
 func (al *AgentLoop) resolveContextManager() ContextManager {
