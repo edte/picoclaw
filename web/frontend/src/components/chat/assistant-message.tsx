@@ -75,7 +75,12 @@ export function AssistantMessage({
       {!isCollapsedBlock && (
         <div className="text-muted-foreground flex items-center justify-between gap-2 px-1 text-xs">
           <div className="flex items-center gap-2">
-            <span>PicoClaw</span>
+            <img
+              src="/alice-avatar.jpg"
+              alt="爱丽丝"
+              className="border-border/60 size-5 rounded-full border object-cover"
+            />
+            <span className="text-foreground/85 font-medium">爱丽丝</span>
             {trimmedModelName && (
               <>
                 <span className="opacity-50">•</span>

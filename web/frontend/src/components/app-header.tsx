@@ -103,9 +103,16 @@ export function AppHeader({ showLogout }: { showLogout: boolean }) {
         <SidebarTrigger className="text-muted-foreground hover:bg-accent hover:text-foreground flex h-9 w-9 items-center justify-center rounded-lg sm:hidden [&>svg]:size-5">
           <IconMenu2 />
         </SidebarTrigger>
-        <div className="hidden w-36 shrink-0 items-center sm:flex">
-          <Link to="/">
-            <img className="w-full" src="/logo_with_text.png" alt="Logo" />
+        <div className="hidden shrink-0 items-center sm:flex">
+          <Link to="/" className="flex items-center gap-2.5">
+            <img
+              className="border-border/60 size-8 rounded-full border object-cover shadow-xs"
+              src="/alice-avatar.jpg"
+              alt="爱丽丝"
+            />
+            <span className="text-foreground text-base font-semibold tracking-tight">
+              爱丽丝
+            </span>
           </Link>
         </div>
       </div>

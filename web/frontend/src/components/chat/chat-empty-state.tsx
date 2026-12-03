@@ -1,6 +1,5 @@
 import {
   IconPlugConnectedX,
-  IconRobot,
   IconRobotOff,
   IconStar,
 } from "@tabler/icons-react"
@@ -74,12 +73,16 @@ export function ChatEmptyState({
   }
 
   return (
-    <div className="flex flex-col items-center justify-center py-20 opacity-70">
-      <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-500">
-        <IconRobot className="h-8 w-8" />
-      </div>
-      <h3 className="mb-2 text-xl font-medium">{t("chat.welcome")}</h3>
-      <p className="text-muted-foreground text-center text-sm">
+    <div className="flex flex-col items-center justify-center py-20">
+      <img
+        src="/alice-avatar.jpg"
+        alt="爱丽丝"
+        className="border-border/60 mb-5 h-20 w-20 rounded-full border-2 object-cover shadow-sm"
+      />
+      <h3 className="mb-2 text-xl font-medium opacity-85">
+        {t("chat.welcome")}
+      </h3>
+      <p className="text-muted-foreground text-center text-sm opacity-80">
         {t("chat.welcomeDesc")}
       </p>
     </div>
