@@ -72,6 +72,34 @@ func (m *legacyContextManager) Clear(_ context.Context, sessionKey string) error
 	return agent.Sessions.Save(sessionKey)
 }
 
+// countConversationMessages counts only actual user-assistant exchange messages
+// (user inputs and final assistant replies without tool calls), ignoring intermediate
+// tool-call turns and tool outputs.
+func countConversationMessages(history []providers.Message) int {
+	count := 0
+	for _, msg := range history {
+		if msg.Role == "user" || (msg.Role == "assistant" && len(msg.ToolCalls) == 0) {
+			count++
+		}
+	}
+	return count
+}
+
+func summarizeKeepTurns(threshold int) int {
+	const maxKeepTurns = 6
+	if threshold <= 0 {
+		return maxKeepTurns
+	}
+	keep := threshold / 4
+	if keep > maxKeepTurns {
+		keep = maxKeepTurns
+	}
+	if keep < 2 {
+		keep = 2
+	}
+	return keep
+}
+
 // maybeSummarize triggers summarization if the session history exceeds thresholds.
 // It runs asynchronously in a goroutine.
 func (m *legacyContextManager) maybeSummarize(sessionKey string) {
@@ -81,10 +109,19 @@ func (m *legacyContextManager) maybeSummarize(sessionKey string) {
 	}
 
 	newHistory := agent.Sessions.GetHistory(sessionKey)
+	convMessages := countConversationMessages(newHistory)
 	tokenEstimate := m.estimateTokens(newHistory)
 	threshold := agent.ContextWindow * agent.SummarizeTokenPercent / 100
 
-	if len(newHistory) > agent.SummarizeMessageThreshold || tokenEstimate > threshold {
+	if convMessages > agent.SummarizeMessageThreshold || tokenEstimate > threshold {
+		logger.DebugCF("agent", "Session summarization threshold reached", map[string]any{
+			"session_key":     sessionKey,
+			"conv_messages":   convMessages,
+			"raw_messages":    len(newHistory),
+			"msg_threshold":   agent.SummarizeMessageThreshold,
+			"token_estimate":  tokenEstimate,
+			"token_threshold": threshold,
+		})
 		summarizeKey := agent.ID + ":" + sessionKey
 		if _, loading := m.summarizing.LoadOrStore(summarizeKey, true); !loading {
 			go func() {
@@ -180,11 +217,23 @@ func (m *legacyContextManager) summarizeSession(agent *AgentInstance, sessionKey
 	history := agent.Sessions.GetHistory(sessionKey)
 	summary := agent.Sessions.GetSummary(sessionKey)
 
-	if len(history) <= 4 {
-		return
+	turns := parseTurnBoundaries(history)
+	var safeCut int
+	if len(turns) >= 2 {
+		keepTurns := summarizeKeepTurns(agent.SummarizeMessageThreshold)
+		if len(turns) <= keepTurns {
+			keepTurns = len(turns) / 2
+			if keepTurns < 1 {
+				keepTurns = 1
+			}
+		}
+		safeCut = turns[len(turns)-keepTurns]
+	} else {
+		if len(history) <= 4 {
+			return
+		}
+		safeCut = findSafeBoundary(history, len(history)-4)
 	}
-
-	safeCut := findSafeBoundary(history, len(history)-4)
 	if safeCut <= 0 {
 		return
 	}
@@ -197,6 +246,9 @@ func (m *legacyContextManager) summarizeSession(agent *AgentInstance, sessionKey
 
 	for _, msg := range toSummarize {
 		if msg.Role != "user" && msg.Role != "assistant" {
+			continue
+		}
+		if msg.Role == "assistant" && len(msg.ToolCalls) > 0 && strings.TrimSpace(msg.Content) == "" {
 			continue
 		}
 		msgTokens := len(msg.Content) / 2

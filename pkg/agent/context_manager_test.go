@@ -520,6 +520,137 @@ func TestLegacyCompact_PostTurn_ExceedsMessageThreshold(t *testing.T) {
 	}
 }
 
+func TestCountConversationMessages_IgnoresToolMessages(t *testing.T) {
+	history := []providers.Message{
+		{Role: "user", Content: "查一下室温"},
+		{Role: "assistant", Content: "", ToolCalls: []providers.ToolCall{{ID: "call_1", Name: "mijia"}}},
+		{Role: "tool", ToolCallID: "call_1", Content: `{"temperature":25}`},
+		{Role: "assistant", Content: "", ToolCalls: []providers.ToolCall{{ID: "call_2", Name: "mijia"}}},
+		{Role: "tool", ToolCallID: "call_2", Content: `{"humidity":55}`},
+		{Role: "assistant", Content: "现在室温25度，湿度55%"},
+	}
+	if got := countConversationMessages(history); got != 2 {
+		t.Fatalf("countConversationMessages() = %d, want 2", got)
+	}
+}
+
+func TestLegacyCompact_PostTurn_ToolCallsDoNotTriggerMessageThreshold(t *testing.T) {
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{
+			Defaults: config.AgentDefaults{
+				Workspace:                 t.TempDir(),
+				ModelName:                 "test-model",
+				MaxTokens:                 4096,
+				MaxToolIterations:         10,
+				ContextWindow:             65536,
+				SummarizeMessageThreshold: 4, // 2 user-assistant turns
+				SummarizeTokenPercent:     75,
+			},
+		},
+	}
+	msgBus := bus.NewMessageBus()
+	al := NewAgentLoop(cfg, msgBus, &simpleMockProvider{response: "summary"})
+	defaultAgent := al.registry.GetDefaultAgent()
+
+	// 2 real turns with heavy tool calls: 12 raw messages, but only 4 conversation messages (<= threshold 4).
+	history := []providers.Message{
+		{Role: "user", Content: "q1"},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "c1", Name: "mijia"}}},
+		{Role: "tool", ToolCallID: "c1", Content: "r1"},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "c2", Name: "mijia"}}},
+		{Role: "tool", ToolCallID: "c2", Content: "r2"},
+		{Role: "assistant", Content: "a1"},
+		{Role: "user", Content: "q2"},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "c3", Name: "mijia"}}},
+		{Role: "tool", ToolCallID: "c3", Content: "r3"},
+		{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "c4", Name: "mijia"}}},
+		{Role: "tool", ToolCallID: "c4", Content: "r4"},
+		{Role: "assistant", Content: "a2"},
+	}
+	defaultAgent.Sessions.SetHistory("session-tools-under", history)
+
+	if err := al.contextManager.Compact(context.Background(), &CompactRequest{
+		SessionKey: "session-tools-under",
+		Reason:     ContextCompressReasonSummarize,
+	}); err != nil {
+		t.Fatalf("Compact() error = %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	if got := len(defaultAgent.Sessions.GetHistory("session-tools-under")); got != len(history) {
+		t.Fatalf("history len = %d, want %d (tool messages should not trigger message threshold)", got, len(history))
+	}
+	if summary := defaultAgent.Sessions.GetSummary("session-tools-under"); summary != "" {
+		t.Fatalf("unexpected summary %q when conversation messages <= threshold", summary)
+	}
+}
+
+func TestLegacyCompact_SummarizeKeepsRecentFullTurns(t *testing.T) {
+	cfg := &config.Config{
+		Agents: config.AgentsConfig{
+			Defaults: config.AgentDefaults{
+				Workspace:                 t.TempDir(),
+				ModelName:                 "test-model",
+				MaxTokens:                 4096,
+				MaxToolIterations:         10,
+				ContextWindow:             65536,
+				SummarizeMessageThreshold: 24, // keepTurns = 6
+				SummarizeTokenPercent:     75,
+			},
+		},
+	}
+	msgBus := bus.NewMessageBus()
+	al := NewAgentLoop(cfg, msgBus, &simpleMockProvider{response: "summary"})
+	defaultAgent := al.registry.GetDefaultAgent()
+
+	// Build 13 turns (> 24 conversation messages); last turn includes a tool call.
+	var history []providers.Message
+	for i := 1; i <= 12; i++ {
+		history = append(history,
+			providers.Message{Role: "user", Content: "q" + string(rune('A'+i-1))},
+			providers.Message{Role: "assistant", Content: "a" + string(rune('A'+i-1))},
+		)
+	}
+	history = append(history,
+		providers.Message{Role: "user", Content: "qLast"},
+		providers.Message{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: "clast", Name: "mijia"}}},
+		providers.Message{Role: "tool", ToolCallID: "clast", Content: "ok"},
+		providers.Message{Role: "assistant", Content: "aLast"},
+	)
+	defaultAgent.Sessions.SetHistory("session-keep-turns", history)
+
+	runtimeCh, closeRuntimeEvents := subscribeRuntimeEventsForTest(
+		t,
+		al,
+		16,
+		runtimeevents.KindAgentSessionSummarize,
+	)
+	defer closeRuntimeEvents()
+
+	if err := al.contextManager.Compact(context.Background(), &CompactRequest{
+		SessionKey: "session-keep-turns",
+		Reason:     ContextCompressReasonSummarize,
+	}); err != nil {
+		t.Fatalf("Compact() error = %v", err)
+	}
+
+	waitForRuntimeEvent(t, runtimeCh, 5*time.Second, func(evt runtimeevents.Event) bool {
+		return evt.Kind == runtimeevents.KindAgentSessionSummarize
+	})
+
+	kept := defaultAgent.Sessions.GetHistory("session-keep-turns")
+	keptTurns := parseTurnBoundaries(kept)
+	if len(keptTurns) != 6 {
+		t.Fatalf("kept turns = %d, want 6 (kept messages = %d)", len(keptTurns), len(kept))
+	}
+	if kept[0].Role != "user" || kept[0].Content != "qH" {
+		t.Fatalf("first kept message = %+v, want user qH", kept[0])
+	}
+	if kept[len(kept)-1].Content != "aLast" {
+		t.Fatalf("last kept message = %+v, want aLast", kept[len(kept)-1])
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Legacy Ingest tests
 // ---------------------------------------------------------------------------
