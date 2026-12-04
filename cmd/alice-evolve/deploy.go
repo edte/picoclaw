@@ -361,7 +361,7 @@ func (e *Evolver) buildAndTestPicoclaw(ctx context.Context, files []string) (str
 	pkgs := ChangedGoPackages(files)
 	if len(pkgs) > 0 {
 		testCmd := fmt.Sprintf(
-			"cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg HTTP_PROXY=http://127.0.0.1:7890 HTTPS_PROXY=http://127.0.0.1:7890 && go test -tags goolm,stdjson -p 2 %s",
+			"cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOPROXY=https://goproxy.cn,direct GOSUMDB=sum.golang.google.cn && go test -tags goolm,stdjson -p 2 %s",
 			strings.Join(pkgs, " "),
 		)
 		out, err := e.execCmd(ctx, "chroot", e.ChrootDir, "/bin/bash", "-c", testCmd)
@@ -373,7 +373,7 @@ func (e *Evolver) buildAndTestPicoclaw(ctx context.Context, files []string) (str
 
 	verTag := fmt.Sprintf("0.3.2+alice.evolve.%s", time.Now().Format("01021504"))
 	buildCmd := fmt.Sprintf(
-		`cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg HTTP_PROXY=http://127.0.0.1:7890 HTTPS_PROXY=http://127.0.0.1:7890 && go build -tags goolm,stdjson -p 2 -ldflags "-X github.com/sipeed/picoclaw/pkg/config.Version=%s -s -w" -o /tmp/picoclaw.evolve.new ./cmd/picoclaw`,
+		`cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOPROXY=https://goproxy.cn,direct GOSUMDB=sum.golang.google.cn && go build -tags goolm,stdjson -p 2 -ldflags "-X github.com/sipeed/picoclaw/pkg/config.Version=%s -s -w" -o /tmp/picoclaw.evolve.new ./cmd/picoclaw`,
 		verTag,
 	)
 	out, err := e.execCmd(ctx, "chroot", e.ChrootDir, "/bin/bash", "-c", buildCmd)
