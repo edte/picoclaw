@@ -34,10 +34,14 @@ func NewHelpTool(workspace string) *HelpTool {
 - .security.yml、auth.json、mijia/auth.json、open-xiaoai-bridge/app/config.py、secrets.key、id_ed25519 等密钥文件受系统保护，工具无法直接访问。
 - 查 DeepSeek 余额请直接调用 deepseek_balance 工具；米家操作请直接调用 mijia 工具。
 
-## 源码仓库与部署说明
-- picoclaw 源码：https://github.com/edte/picoclaw.git（工作分支 alice-settings，非上游 main）；路由器只读副本位于 /opt/src/picoclaw（可用 git pull 同步最新代码，禁止在其中保存密钥）。
-- open-xiaoai-bridge 源码：https://github.com/edte/open-xiaoai-bridge.git（工作分支 alice）；路由器只读副本位于 /opt/src/open-xiaoai-bridge。
-- 线上运行目录 /opt/picoclaw/picoclaw 为主人 Mac 交叉编译的 ARM64 二进制；路由器上的 /opt/picoclaw/backup-repo 是私有配置备份仓库（edte/alice-backup），不是源码仓库。
+## 源码仓库与全自动自进化流程
+- picoclaw 源码：https://github.com/edte/picoclaw.git（工作分支 alice-settings，非上游 main）；路由器源码目录 /opt/src/picoclaw。
+- open-xiaoai-bridge 源码：https://github.com/edte/open-xiaoai-bridge.git（工作分支 alice）；路由器源码目录 /opt/src/open-xiaoai-bridge。
+- 自进化上线方式：直接编辑 /opt/src/picoclaw 或 /opt/src/open-xiaoai-bridge 中的业务源码后，调用 self_evolve(action="deploy", target="picoclaw"|"oxbridge", message="改动说明")。
+- 发布守护进程（alice-evolve，127.0.0.1:9099）会自动执行：安全禁区与密钥扫描 → 语法/单测/限流编译门禁（不通过直接返回报错，不动线上） → 备份旧版 → 3 秒后原子替换重启 → 15 秒健康检查 + 5 秒稳定性复检（失败自动回滚旧版） → 成功后本地 git commit 并触发备份。
+- 不可自修改的安全边界：密钥守卫（filesystem.go/shell.go）、发布器自身（cmd/alice-evolve/、self_evolve.go）、Web 前端与反代边界（web/frontend/、mijia_proxy.go、gateway.go）、go.mod/go.sum、以及 oxbridge 的 config.py/core/utils/config*.py。
+- 查看最近发布/回滚结果调用 self_evolve(action="status")；手动回退调用 self_evolve(action="rollback", target="picoclaw"|"oxbridge")。
+- 路由器上的 /opt/picoclaw/backup-repo 是私有配置备份仓库（edte/alice-backup），不是源码仓库。
 
 ## 常用日志路径（只读排查）
 - 网关日志：/opt/picoclaw/launcher/logs/gateway.log、/opt/picoclaw/agent.log

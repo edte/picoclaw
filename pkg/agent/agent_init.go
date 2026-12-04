@@ -165,6 +165,9 @@ func registerSharedTools(
 			agent.Tools.Register(tools.NewMijiaTool(bridgeURL))
 			agent.Tools.Register(tools.NewXiaoAIControlTool(bridgeURL))
 		}
+		if evolveURL := strings.TrimSpace(os.Getenv("PICOCLAW_EVOLVE_URL")); evolveURL != "" {
+			agent.Tools.Register(tools.NewSelfEvolveTool(evolveURL))
+		}
 		if apiBase, apiKey, ok := resolveDeepSeekBalanceConfig(cfg); ok {
 			agent.Tools.Register(tools.NewDeepSeekBalanceTool(apiBase, apiKey))
 		}
