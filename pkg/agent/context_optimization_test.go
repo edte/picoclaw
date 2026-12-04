@@ -9,6 +9,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 func TestBuildMessagesFromPrompt_PrefixStableAcrossMemoryAndVoiceChanges(t *testing.T) {
@@ -198,5 +199,29 @@ func TestBuildPromptCacheKey_PerSessionAndBounded(t *testing.T) {
 	longKey := buildPromptCacheKey("main", "sk_v1_"+strings.Repeat("a", 80))
 	if len(longKey) > 64 {
 		t.Fatalf("prompt_cache_key length = %d, want <= 64 (%q)", len(longKey), longKey)
+	}
+}
+
+func TestContextBuilder_CodeModePromptIsStaticAndIncludesTSDeclarations(t *testing.T) {
+	ws := t.TempDir()
+	reg := tools.NewToolRegistry()
+	reg.Register(tools.NewHelpTool(ws))
+	reg.Register(tools.NewRunCodeTool(reg, 0))
+	reg.SetWireAllowlist([]string{"exec", tools.RunCodeToolName})
+
+	cb := NewContextBuilder(ws).WithCodeModeTools(reg)
+	m1 := cb.BuildMessages(nil, "", "你好", nil, "pico", "pico:web-1", "u1", "User")
+	m2 := cb.BuildMessages(nil, "", "现在几点了", nil, "pico", "pico:voice-1", "u1", "User")
+	if len(m1) == 0 || len(m2) == 0 {
+		t.Fatal("BuildMessages returned empty slice")
+	}
+	if m1[0].Content != m2[0].Content {
+		t.Fatalf("code mode static system prompt changed across channels/turns")
+	}
+	if !strings.Contains(m1[0].Content, "declare namespace tools") || !strings.Contains(m1[0].Content, "function help(") {
+		t.Fatalf("expected TS tool declarations in system prompt, got:\n%s", m1[0].Content)
+	}
+	if defs := reg.ToProviderDefs(); len(defs) != 1 || defs[0].Function.Name != tools.RunCodeToolName {
+		t.Fatalf("expected wire allowlist to expose only run_code (exec not registered), got %#v", defs)
 	}
 }

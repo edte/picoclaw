@@ -1098,6 +1098,7 @@ type ToolsConfig struct {
 	Skills          SkillsToolsConfig  `json:"skills"            yaml:"skills,omitempty"`
 	MediaCleanup    MediaCleanupConfig `json:"media_cleanup"     yaml:"-"`
 	MCP             MCPConfig          `json:"mcp"               yaml:"-"`
+	CodeMode        CodeModeConfig     `json:"code_mode"         yaml:"-"`
 	AppendFile      ToolConfig         `json:"append_file"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_APPEND_FILE_"`
 	EditFile        ToolConfig         `json:"edit_file"         yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_EDIT_FILE_"`
 	FindSkills      ToolConfig         `json:"find_skills"       yaml:"-"                                                       envPrefix:"PICOCLAW_TOOLS_FIND_SKILLS_"`
@@ -1134,6 +1135,15 @@ func (c *ToolsConfig) GetFilterMinLength() int {
 type SearchCacheConfig struct {
 	MaxSize    int `json:"max_size"    env:"PICOCLAW_SKILLS_SEARCH_CACHE_MAX_SIZE"`
 	TTLSeconds int `json:"ttl_seconds" env:"PICOCLAW_SKILLS_SEARCH_CACHE_TTL_SECONDS"`
+}
+
+// CodeModeConfig enables HCHogan/max-style 2-tool mode: only `exec` and
+// `run_code` are exposed in the provider API `tools` array, while all other
+// registered tools are auto-rendered as compact TypeScript declarations in the
+// static system prompt and invoked via `tools.<name>(args)` inside `run_code`.
+type CodeModeConfig struct {
+	Enabled        bool `json:"enabled"         env:"PICOCLAW_TOOLS_CODE_MODE_ENABLED"`
+	TimeoutSeconds int  `json:"timeout_seconds" env:"PICOCLAW_TOOLS_CODE_MODE_TIMEOUT_SECONDS"`
 }
 
 type SkillsRegistriesConfig []*SkillRegistryConfig
@@ -1884,6 +1894,8 @@ func (t *ToolsConfig) IsToolEnabled(name string) bool {
 		return t.WriteFile.Enabled
 	case "mcp":
 		return t.MCP.Enabled
+	case "code_mode", "run_code":
+		return t.CodeMode.Enabled
 	default:
 		return true
 	}

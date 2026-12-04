@@ -15,6 +15,9 @@ func (al *AgentLoop) RegisterTool(tool tools.Tool) {
 	for _, agentID := range registry.ListAgentIDs() {
 		if agent, ok := registry.GetAgent(agentID); ok {
 			agent.Tools.Register(tool)
+			if agent.ContextBuilder != nil {
+				agent.ContextBuilder.InvalidateCache()
+			}
 		}
 	}
 }

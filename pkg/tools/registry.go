@@ -21,11 +21,12 @@ type ToolEntry struct {
 }
 
 type ToolRegistry struct {
-	tools      map[string]*ToolEntry
-	mu         sync.RWMutex
-	version    atomic.Uint64 // incremented on Register/RegisterHidden for cache invalidation
-	mediaStore media.MediaStore
-	allowlist  map[string]struct{}
+	tools         map[string]*ToolEntry
+	mu            sync.RWMutex
+	version       atomic.Uint64 // incremented on Register/RegisterHidden for cache invalidation
+	mediaStore    media.MediaStore
+	allowlist     map[string]struct{}
+	wireAllowlist map[string]struct{}
 }
 
 type mediaStoreAware interface {
@@ -58,6 +59,58 @@ func (r *ToolRegistry) SetAllowlist(names []string) {
 		allowlist[trimmed] = struct{}{}
 	}
 	r.allowlist = allowlist
+}
+
+// SetWireAllowlist restricts the tool schemas exposed to the LLM API via
+// ToProviderDefs/GetDefinitions (e.g. only ["exec", "run_code"] in code mode),
+// while keeping all registered tools callable internally via Get/ExecuteWithContext.
+// Passing nil clears the wire allowlist.
+func (r *ToolRegistry) SetWireAllowlist(names []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if names == nil {
+		r.wireAllowlist = nil
+		r.version.Add(1)
+		return
+	}
+
+	wire := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		trimmed := strings.ToLower(strings.TrimSpace(name))
+		if trimmed == "" {
+			continue
+		}
+		wire[trimmed] = struct{}{}
+	}
+	r.wireAllowlist = wire
+	r.version.Add(1)
+}
+
+func (r *ToolRegistry) wireAllowedLocked(name string) bool {
+	if r.wireAllowlist == nil {
+		return true
+	}
+	_, ok := r.wireAllowlist[strings.ToLower(strings.TrimSpace(name))]
+	return ok
+}
+
+// ListCallableTools returns all active (core or TTL > 0) registered tools in
+// deterministic sorted order, regardless of wire allowlist filtering.
+func (r *ToolRegistry) ListCallableTools() []Tool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	sorted := r.sortedToolNames()
+	result := make([]Tool, 0, len(sorted))
+	for _, name := range sorted {
+		entry := r.tools[name]
+		if !entry.IsCore && entry.TTL <= 0 {
+			continue
+		}
+		result = append(result, entry.Tool)
+	}
+	return result
 }
 
 func (r *ToolRegistry) Register(tool Tool) {
@@ -386,6 +439,9 @@ func (r *ToolRegistry) GetDefinitions() []map[string]any {
 		if !entry.IsCore && entry.TTL <= 0 {
 			continue
 		}
+		if !r.wireAllowedLocked(name) {
+			continue
+		}
 
 		definitions = append(definitions, ToolToSchema(r.tools[name].Tool))
 	}
@@ -404,6 +460,9 @@ func (r *ToolRegistry) ToProviderDefs() []providers.ToolDefinition {
 		entry := r.tools[name]
 
 		if !entry.IsCore && entry.TTL <= 0 {
+			continue
+		}
+		if !r.wireAllowedLocked(name) {
 			continue
 		}
 

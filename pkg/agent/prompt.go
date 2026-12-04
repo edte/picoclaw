@@ -56,6 +56,7 @@ const (
 	PromptSourceAgentDiscovery PromptSourceID = "agent:discovery"
 	PromptSourceToolRegistry   PromptSourceID = "tool_registry:native"
 	PromptSourceToolDiscovery  PromptSourceID = "tool_registry:discovery"
+	PromptSourceCodeMode       PromptSourceID = "tool_registry:code_mode"
 	PromptSourceOutputPolicy   PromptSourceID = "runtime.output"
 	PromptSourceSubTurnProfile PromptSourceID = "subturn.profile"
 	PromptSourceUserMessage    PromptSourceID = "turn:user_message"
@@ -181,6 +182,13 @@ func builtinPromptSources() []PromptSourceDescriptor {
 			ID:              PromptSourceToolDiscovery,
 			Owner:           "tools",
 			Description:     "Tool discovery instructions",
+			Allowed:         []PromptPlacement{{Layer: PromptLayerCapability, Slot: PromptSlotTooling}},
+			StableByDefault: true,
+		},
+		{
+			ID:              PromptSourceCodeMode,
+			Owner:           "tools",
+			Description:     "Code-mode TypeScript tool declarations",
 			Allowed:         []PromptPlacement{{Layer: PromptLayerCapability, Slot: PromptSlotTooling}},
 			StableByDefault: true,
 		},

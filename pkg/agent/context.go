@@ -18,6 +18,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/skills"
+	"github.com/sipeed/picoclaw/pkg/tools"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -62,6 +63,24 @@ func (cb *ContextBuilder) WithToolDiscovery(useBM25, useRegex bool) *ContextBuil
 				},
 			)
 		}
+	}
+	return cb
+}
+
+func (cb *ContextBuilder) WithCodeModeTools(registry *tools.ToolRegistry) *ContextBuilder {
+	if registry == nil {
+		return cb
+	}
+	if err := cb.RegisterPromptContributor(codeModePromptContributor{
+		registry: registry,
+	}); err != nil {
+		logger.WarnCF(
+			"agent",
+			"Failed to register code mode prompt contributor",
+			map[string]any{
+				"error": err.Error(),
+			},
+		)
 	}
 	return cb
 }

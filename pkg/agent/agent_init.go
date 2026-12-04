@@ -419,6 +419,18 @@ func registerSharedTools(
 			agent.Tools.Register(delegateTool)
 		}
 
+		if cfg.Tools.CodeMode.Enabled {
+			timeout := time.Duration(cfg.Tools.CodeMode.TimeoutSeconds) * time.Second
+			agent.Tools.Register(tools.NewRunCodeTool(agent.Tools, timeout))
+			agent.Tools.SetWireAllowlist([]string{"exec", tools.RunCodeToolName})
+			agent.ContextBuilder.WithCodeModeTools(agent.Tools)
+			logger.InfoCF("agent", "Code mode enabled (2 wire tools: exec, run_code)", map[string]any{
+				"agent_id":       agentID,
+				"callable_tools": len(agent.Tools.ListCallableTools()),
+				"wire_tools":     len(agent.Tools.ToProviderDefs()),
+			})
+		}
+
 		warnOnUnknownAgentToolDeclarations(agentID, agent.Workspace, agent.Definition, agent.Tools)
 	}
 }

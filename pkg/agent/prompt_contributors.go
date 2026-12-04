@@ -54,6 +54,61 @@ func (c toolDiscoveryPromptContributor) ContributePrompt(
 	}, nil
 }
 
+type codeModePromptContributor struct {
+	registry *tools.ToolRegistry
+}
+
+func (c codeModePromptContributor) PromptSource() PromptSourceDescriptor {
+	return PromptSourceDescriptor{
+		ID:              PromptSourceCodeMode,
+		Owner:           "tools",
+		Description:     "Code-mode TypeScript tool declarations",
+		Allowed:         []PromptPlacement{{Layer: PromptLayerCapability, Slot: PromptSlotTooling}},
+		StableByDefault: true,
+	}
+}
+
+func (c codeModePromptContributor) ContributePrompt(
+	_ context.Context,
+	req PromptBuildRequest,
+) ([]PromptPart, error) {
+	if req.SuppressToolUseRule || c.registry == nil {
+		return nil, nil
+	}
+	if !promptAllowsTool(req, tools.RunCodeToolName) {
+		return nil, nil
+	}
+	decls := c.registry.RenderTypeScriptDeclarations("exec", tools.RunCodeToolName)
+	if strings.TrimSpace(decls) == "" {
+		return nil, nil
+	}
+
+	content := strings.Join([]string{
+		"## 代码模式工具调用（仅 `exec` 与 `run_code` 两个顶层工具）",
+		"- 只有两个顶层工具：`exec`（跑 shell 命令，查系统/git/日志）和 `run_code`（运行 JS 调用下方 `tools.*` 内置能力）。",
+		"- 调用下方任意内置能力（如 `tools.mijia`、`tools.cron`、`tools.history`、`tools.help`、`tools.read_file`、`tools.edit_file` 等）时，使用 `run_code` 写简短 JS 并 `return` 结果；单次 `run_code` 可连续调用多个工具并做筛选计算以减少轮次。",
+		"- `tools.<name>(args)` 返回 JSON 字符串时会自动解析为 JS 对象/数组，可直接读取字段；调用失败会抛出异常。",
+		"- 遇到低频运维、配置修改、米家高级用法或定时任务细节时，先调用 `tools.help({topic})` 按需查手册。",
+		"",
+		"```ts",
+		decls,
+		"```",
+	}, "\n")
+
+	return []PromptPart{
+		{
+			ID:      "capability.code_mode",
+			Layer:   PromptLayerCapability,
+			Slot:    PromptSlotTooling,
+			Source:  PromptSource{ID: PromptSourceCodeMode, Name: "tool_registry:code_mode"},
+			Title:   "code mode tools",
+			Content: content,
+			Stable:  true,
+			Cache:   PromptCacheEphemeral,
+		},
+	}, nil
+}
+
 type mcpServerPromptContributor struct {
 	serverName string
 	toolCount  int

@@ -439,6 +439,10 @@ func DefaultConfig() *Config {
 				MaxInlineTextChars: DefaultMCPMaxInlineTextChars,
 				Servers:            map[string]MCPServerConfig{},
 			},
+			CodeMode: CodeModeConfig{
+				Enabled:        false,
+				TimeoutSeconds: 30,
+			},
 			AppendFile: ToolConfig{
 				Enabled: true,
 			},
