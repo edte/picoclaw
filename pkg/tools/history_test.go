@@ -137,7 +137,11 @@ func TestHelpTool_Manuals(t *testing.T) {
 	}
 
 	opsRes := tool.Execute(context.Background(), map[string]any{"topic": "self_ops"})
-	if opsRes.IsError || !strings.Contains(opsRes.ForLLM, "runtime_settings.json") {
+	if opsRes.IsError ||
+		!strings.Contains(opsRes.ForLLM, "runtime_settings.json") ||
+		!strings.Contains(opsRes.ForLLM, "https://github.com/edte/picoclaw.git") ||
+		!strings.Contains(opsRes.ForLLM, "/opt/src/picoclaw") ||
+		!strings.Contains(opsRes.ForLLM, "/opt/src/open-xiaoai-bridge") {
 		t.Fatalf("unexpected self_ops manual: %s", opsRes.ForLLM)
 	}
 

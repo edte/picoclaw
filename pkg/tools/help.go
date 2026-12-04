@@ -34,6 +34,11 @@ func NewHelpTool(workspace string) *HelpTool {
 - .security.yml、auth.json、mijia/auth.json、open-xiaoai-bridge/app/config.py、secrets.key、id_ed25519 等密钥文件受系统保护，工具无法直接访问。
 - 查 DeepSeek 余额请直接调用 deepseek_balance 工具；米家操作请直接调用 mijia 工具。
 
+## 源码仓库与部署说明
+- picoclaw 源码：https://github.com/edte/picoclaw.git（工作分支 alice-settings，非上游 main）；路由器只读副本位于 /opt/src/picoclaw（可用 git pull 同步最新代码，禁止在其中保存密钥）。
+- open-xiaoai-bridge 源码：https://github.com/edte/open-xiaoai-bridge.git（工作分支 alice）；路由器只读副本位于 /opt/src/open-xiaoai-bridge。
+- 线上运行目录 /opt/picoclaw/picoclaw 为主人 Mac 交叉编译的 ARM64 二进制；路由器上的 /opt/picoclaw/backup-repo 是私有配置备份仓库（edte/alice-backup），不是源码仓库。
+
 ## 常用日志路径（只读排查）
 - 网关日志：/opt/picoclaw/launcher/logs/gateway.log、/opt/picoclaw/agent.log
 - 语音桥接日志：/tmp/oxbridge.log`, ws),
