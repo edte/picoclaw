@@ -649,15 +649,28 @@ toolLoop:
 			)
 			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer pubCancel()
-			_ = al.bus.PublishInbound(pubCtx, bus.InboundMessage{
+			msg := bus.InboundMessage{
 				Context: bus.InboundContext{
 					Channel:  "system",
 					ChatID:   fmt.Sprintf("%s:%s", ts.channel, ts.chatID),
 					ChatType: "direct",
 					SenderID: fmt.Sprintf("async:%s", asyncToolName),
 				},
-				Content: content,
-			})
+				SessionKey: ts.sessionKey,
+				Content:    content,
+			}
+			if asyncToolName == tools.ShellToolName && ts.opts.Dispatch.InboundContext != nil &&
+				!constants.IsInternalChannel(ts.channel) {
+				// Use the original route so the completion queues behind an active turn
+				// in the same session and keeps the channel's reply context.
+				msg.Context = *cloneInboundContext(ts.opts.Dispatch.InboundContext)
+				msg.Content = "[System: async:shell] " + content
+			}
+			if err := al.bus.PublishInbound(pubCtx, msg); err != nil {
+				logger.WarnCF("agent", "Failed to queue async tool result", map[string]any{
+					"tool": asyncToolName, "session_key": ts.sessionKey, "error": err.Error(),
+				})
+			}
 		}
 
 		toolStart := time.Now()

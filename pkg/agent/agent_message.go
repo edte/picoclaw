@@ -293,7 +293,10 @@ func (al *AgentLoop) processSystemMessage(
 	}
 
 	// Use the origin session for context
-	sessionKey := session.BuildMainSessionKey(agent.ID)
+	sessionKey := strings.TrimSpace(msg.SessionKey)
+	if sessionKey == "" {
+		sessionKey = session.BuildMainSessionKey(agent.ID)
+	}
 	dispatch := DispatchRequest{
 		SessionKey:  sessionKey,
 		UserMessage: fmt.Sprintf("[System: %s] %s", msg.SenderID, msg.Content),

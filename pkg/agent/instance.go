@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -89,6 +90,9 @@ func NewAgentInstance(
 	allowReadPaths := buildAllowReadPatterns(cfg)
 	allowWritePaths := compilePatterns(cfg.Tools.AllowWritePaths)
 	agentToolAllowlist := resolveAgentToolAllowlist(definition)
+	if cfg.Tools.CodeMode.Enabled && slices.Contains(agentToolAllowlist, "exec") {
+		agentToolAllowlist = append(agentToolAllowlist, tools.ShellToolName)
+	}
 	agentMCPServerAllowlist := resolveAgentMCPServerAllowlist(definition)
 
 	toolsRegistry := tools.NewToolRegistry()
@@ -114,6 +118,8 @@ func NewAgentInstance(
 		if err != nil {
 			logger.ErrorCF("agent", "Failed to initialize exec tool; continuing without exec",
 				map[string]any{"error": err.Error()})
+		} else if cfg.Tools.CodeMode.Enabled {
+			toolsRegistry.Register(tools.NewShellTool(execTool, tools.NewToolBridge(toolsRegistry)))
 		} else {
 			toolsRegistry.Register(execTool)
 		}

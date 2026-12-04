@@ -1,14 +1,50 @@
 package tools
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 )
+
+// RenderCodeModeDeclarations describes the tools available through run_code and the shell CLI.
+func (r *ToolRegistry) RenderCodeModeDeclarations() string {
+	return r.RenderTypeScriptDeclarations(codeModeHiddenTools...)
+}
+
+var codeModeHiddenTools = []string{"exec", ShellToolName, RunCodeToolName}
+
+func isCodeModeHidden(name string) bool {
+	return slices.Contains(codeModeHiddenTools, name)
+}
+
+func clampTimeout(v any, fallback, limit time.Duration) time.Duration {
+	var ms float64
+	switch n := v.(type) {
+	case int:
+		ms = float64(n)
+	case int64:
+		ms = float64(n)
+	case float64:
+		ms = n
+	case json.Number:
+		ms, _ = n.Float64()
+	}
+	if ms < 1 || ms != math.Trunc(ms) {
+		return fallback
+	}
+	if ms >= float64(limit.Milliseconds()) {
+		return limit
+	}
+	return time.Duration(ms) * time.Millisecond
+}
 
 // RenderTypeScriptDeclarations generates deterministic, compact TypeScript
 // declarations for all callable tools in the registry (excluding any tool names
-// listed in exclude, such as top-level wire tools "exec" and "run_code").
+// listed in exclude, such as top-level wire tools "shell" and "run_code").
 //
 // This mirrors HCHogan/max's single-source tool contract: tools are defined
 // once in ToolRegistry and automatically rendered into compact TypeScript

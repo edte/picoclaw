@@ -31,6 +31,7 @@ import (
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/status"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/version"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/tools"
 	"github.com/sipeed/picoclaw/pkg/updater"
 )
 
@@ -169,6 +170,10 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "tool" {
+		os.Exit(tools.RunToolCLI(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	// Initialize Termux SSL certificate detection before anything else
 	initTermuxSSL()
 

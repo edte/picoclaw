@@ -298,17 +298,12 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		return ErrorResult("command is required")
 	}
 
-	// GHSA-pv8c-p6jf-3fpp: block exec from remote channels (e.g. Telegram webhooks)
-	// unless explicitly opted-in via config. Fail-closed: empty channel = blocked.
-	if !t.allowRemote {
-		channel := ToolChannel(ctx)
-		if channel == "" {
-			channel, _ = args["__channel"].(string)
-		}
-		channel = strings.TrimSpace(channel)
-		if channel == "" || !constants.IsInternalChannel(channel) {
-			return ErrorResult("exec is restricted to internal channels")
-		}
+	channel := ToolChannel(ctx)
+	if channel == "" {
+		channel, _ = args["__channel"].(string)
+	}
+	if !t.allowsChannel(channel) {
+		return ErrorResult("exec is restricted to internal channels")
 	}
 
 	getBoolArg := func(key string) bool {
@@ -329,16 +324,32 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		}
 	}
 
+	workdir, _ := args["cwd"].(string)
+	cwd, err := t.prepareRun(command, workdir)
+	if err != nil {
+		return ErrorResult(err.Error())
+	}
+	if isBackground {
+		return t.runBackground(ctx, command, cwd, isPty)
+	}
+	return t.runSync(ctx, command, cwd)
+}
+
+func (t *ExecTool) allowsChannel(channel string) bool {
+	return t.allowRemote || constants.IsInternalChannel(strings.TrimSpace(channel))
+}
+
+func (t *ExecTool) prepareRun(command, workdir string) (string, error) {
 	cwd := t.workingDir
-	if wd, ok := args["cwd"].(string); ok && wd != "" {
+	if workdir != "" {
 		if t.restrictToWorkspace && t.workingDir != "" {
-			resolvedWD, err := validatePathWithAllowPaths(wd, t.workingDir, true, t.allowedPathPatterns)
+			resolvedWD, err := validatePathWithAllowPaths(workdir, t.workingDir, true, t.allowedPathPatterns)
 			if err != nil {
-				return ErrorResult("Command blocked by safety guard (" + err.Error() + ")")
+				return "", fmt.Errorf("Command blocked by safety guard (%w)", err)
 			}
 			cwd = resolvedWD
 		} else {
-			cwd = wd
+			cwd = workdir
 		}
 	}
 
@@ -350,7 +361,7 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	}
 
 	if guardError := t.guardCommand(command, cwd); guardError != "" {
-		return ErrorResult(guardError)
+		return "", errors.New(guardError)
 	}
 
 	// Re-resolve symlinks immediately before execution to shrink the TOCTOU window
@@ -358,7 +369,7 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	if t.restrictToWorkspace && t.workingDir != "" && cwd != t.workingDir {
 		resolved, err := filepath.EvalSymlinks(cwd)
 		if err != nil {
-			return ErrorResult(fmt.Sprintf("Command blocked by safety guard (path resolution failed: %v)", err))
+			return "", fmt.Errorf("Command blocked by safety guard (path resolution failed: %w)", err)
 		}
 		if isAllowedPath(resolved, t.allowedPathPatterns) {
 			cwd = resolved
@@ -370,17 +381,25 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 			}
 			rel, err := filepath.Rel(wsResolved, resolved)
 			if err != nil || !filepath.IsLocal(rel) {
-				return ErrorResult("Command blocked by safety guard (working directory escaped workspace)")
+				return "", errors.New("Command blocked by safety guard (working directory escaped workspace)")
 			}
 			cwd = resolved
 		}
 	}
 
-	if isBackground {
-		return t.runBackground(ctx, command, cwd, isPty)
-	}
+	return cwd, nil
+}
 
-	return t.runSync(ctx, command, cwd)
+func newShellCommand(ctx context.Context, command, cwd string) *exec.Cmd {
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", command)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", command)
+	}
+	cmd.Dir = cwd
+	prepareCommandForTermination(cmd)
+	return cmd
 }
 
 func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult {
@@ -394,17 +413,7 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	}
 	defer cancel()
 
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(cmdCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", command)
-	} else {
-		cmd = exec.CommandContext(cmdCtx, "sh", "-c", command)
-	}
-	if cwd != "" {
-		cmd.Dir = cwd
-	}
-
-	prepareCommandForTermination(cmd)
+	cmd := newShellCommand(cmdCtx, command, cwd)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

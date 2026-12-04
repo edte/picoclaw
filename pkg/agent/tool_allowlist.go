@@ -85,6 +85,9 @@ func unknownAgentToolNames(
 		if _, ok := known[name]; ok {
 			continue
 		}
+		if _, hasShell := known[tools.ShellToolName]; name == "exec" && hasShell {
+			continue
+		}
 		unknown[name] = struct{}{}
 	}
 

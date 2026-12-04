@@ -80,16 +80,7 @@ func (t *RunCodeTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		return ErrorResult("code is required")
 	}
 
-	timeout := t.timeout
-	if rawMS, ok := args["timeout_ms"]; ok {
-		if ms, ok := asPositiveInt(rawMS); ok {
-			d := time.Duration(ms) * time.Millisecond
-			if d > maxRunCodeTimeout {
-				d = maxRunCodeTimeout
-			}
-			timeout = d
-		}
-	}
+	timeout := clampTimeout(args["timeout_ms"], t.timeout, maxRunCodeTimeout)
 
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -151,7 +142,7 @@ func (t *RunCodeTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 	if t.registry != nil {
 		for _, sub := range t.registry.ListCallableTools() {
 			toolName := sub.Name()
-			if toolName == RunCodeToolName || toolName == "exec" {
+			if isCodeModeHidden(toolName) {
 				continue
 			}
 			name := toolName
@@ -197,7 +188,7 @@ func (t *RunCodeTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 
 	wrapped := "(async function(tools, console) {\n" + code + "\n})"
 	logger.DebugCF("tools", "Executing run_code", map[string]any{
-		"code_len":   len(code),
+		"code":       code,
 		"timeout_ms": timeout.Milliseconds(),
 	})
 
@@ -322,20 +313,4 @@ func withConsoleErr(msg, consoleText string) *ToolResult {
 		msg += "\n\nconsole:\n" + strings.TrimRight(consoleText, "\n")
 	}
 	return ErrorResult(msg)
-}
-
-func asPositiveInt(v any) (int, bool) {
-	switch n := v.(type) {
-	case int:
-		return n, n > 0
-	case int64:
-		return int(n), n > 0
-	case float64:
-		return int(n), n > 0
-	case json.Number:
-		i, err := n.Int64()
-		return int(i), err == nil && i > 0
-	default:
-		return 0, false
-	}
 }

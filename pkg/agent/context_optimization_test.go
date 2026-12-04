@@ -1,14 +1,19 @@
 package agent
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
+	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
@@ -206,8 +211,13 @@ func TestContextBuilder_CodeModePromptIsStaticAndIncludesTSDeclarations(t *testi
 	ws := t.TempDir()
 	reg := tools.NewToolRegistry()
 	reg.Register(tools.NewHelpTool(ws))
+	execTool, err := tools.NewExecTool(ws, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Register(tools.NewShellTool(execTool, nil))
 	reg.Register(tools.NewRunCodeTool(reg, 0))
-	reg.SetWireAllowlist([]string{"exec", tools.RunCodeToolName})
+	reg.SetWireAllowlist([]string{tools.ShellToolName, tools.RunCodeToolName})
 
 	cb := NewContextBuilder(ws).WithCodeModeTools(reg)
 	m1 := cb.BuildMessages(nil, "", "你好", nil, "pico", "pico:web-1", "u1", "User")
@@ -221,7 +231,130 @@ func TestContextBuilder_CodeModePromptIsStaticAndIncludesTSDeclarations(t *testi
 	if !strings.Contains(m1[0].Content, "declare namespace tools") || !strings.Contains(m1[0].Content, "function help(") {
 		t.Fatalf("expected TS tool declarations in system prompt, got:\n%s", m1[0].Content)
 	}
-	if defs := reg.ToProviderDefs(); len(defs) != 1 || defs[0].Function.Name != tools.RunCodeToolName {
-		t.Fatalf("expected wire allowlist to expose only run_code (exec not registered), got %#v", defs)
+	if strings.Contains(m1[0].Content, "function shell(") || strings.Contains(m1[0].Content, "function run_code(") {
+		t.Fatalf("wire tools leaked into TS declarations:\n%s", m1[0].Content)
+	}
+	defs := reg.ToProviderDefs()
+	if len(defs) != 2 || defs[0].Function.Name != tools.RunCodeToolName || defs[1].Function.Name != tools.ShellToolName {
+		t.Fatalf("expected wire allowlist [run_code, shell], got %#v", defs)
+	}
+}
+
+func TestCodeModeBackgroundShellWakesOriginSession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell commands")
+	}
+	cfg := config.DefaultConfig()
+	cfg.Agents.Defaults.Workspace = t.TempDir()
+	cfg.Tools.CodeMode.Enabled = true
+	cfg.Tools.Exec.Enabled = true
+	cfg.Tools.Exec.AllowRemote = true
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	provider := &toolCallProvider{
+		toolCalls: []providers.ToolCall{{
+			ID: "background-test", Name: tools.ShellToolName,
+			Arguments: map[string]any{
+				"command":    "while [ ! -f ready ]; do sleep 0.02; done; printf '%s%s\\n' build- passed",
+				"background": true, "timeout_ms": 3000,
+			},
+		}},
+		finalResp: "Received",
+	}
+	al := NewAgentLoop(cfg, msgBus, provider)
+	defer al.Close()
+	agent := al.GetRegistry().GetDefaultAgent()
+	if _, ok := agent.Tools.Get("exec"); ok {
+		t.Fatal("code mode registered legacy exec")
+	}
+	if defs := agent.Tools.ToProviderDefs(); len(defs) != 2 || defs[0].Function.Name != tools.RunCodeToolName ||
+		defs[1].Function.Name != tools.ShellToolName {
+		t.Fatalf("unexpected code mode tool definitions: %#v", defs)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	stopped := make(chan error, 1)
+	go func() { stopped <- al.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-stopped; err != nil {
+			t.Errorf("agent loop: %v", err)
+		}
+	}()
+
+	chatID, key := "pico:web-shell", session.BuildOpaqueSessionKey("web-shell-test")
+	if err := msgBus.PublishInbound(ctx, bus.InboundMessage{
+		Context: bus.InboundContext{
+			Channel: "pico", ChatID: chatID, SenderID: "u1", ChatType: "direct",
+		},
+		Content:    "Start a background command",
+		SessionKey: key,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ {
+		select {
+		case msg := <-msgBus.OutboundChan():
+			if msg.Channel != "pico" || msg.ChatID != chatID || msg.SessionKey != key {
+				t.Fatalf("response did not return to the original session: %#v", msg)
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for response %d", i+1)
+		}
+		if i == 0 {
+			// Complete the command only after the user sees the first response.
+			if err := os.WriteFile(filepath.Join(agent.Workspace, "ready"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, msg := range agent.Sessions.GetHistory(key) {
+		if msg.Role == "user" && strings.HasPrefix(msg.Content, "[System: async:shell] [shell-job-") &&
+			strings.Contains(msg.Content, "exit 0") && strings.HasSuffix(msg.Content, "build-passed\n") {
+			return
+		}
+	}
+	t.Fatal("background completion was not recorded in the starting session")
+}
+
+func TestProcessSystemMessage_PreservesSessionKeyOrFallsBackToMain(t *testing.T) {
+	al, _, _, _, cleanup := newTestAgentLoop(t)
+	defer cleanup()
+
+	customKey := "sk_v1_custom_shell_job_session"
+	if _, err := al.processMessage(context.Background(), bus.InboundMessage{
+		Context: bus.InboundContext{
+			Channel:  "system",
+			ChatID:   "pico:pico:bench-1",
+			ChatType: "direct",
+			SenderID: "async:shell",
+		},
+		SessionKey: customKey,
+		Content:    "[shell-job-1 完成] exit 0",
+	}); err != nil {
+		t.Fatalf("processSystemMessage(customKey) error = %v", err)
+	}
+
+	defAgent := al.GetRegistry().GetDefaultAgent()
+	if hist := defAgent.Sessions.GetHistory(customKey); len(hist) == 0 {
+		t.Fatalf("expected messages recorded under custom session key %q, got none", customKey)
+	}
+
+	if _, err := al.processMessage(context.Background(), bus.InboundMessage{
+		Context: bus.InboundContext{
+			Channel:  "system",
+			ChatID:   "pico:pico:bench-2",
+			ChatType: "direct",
+			SenderID: "async:shell",
+		},
+		Content: "[shell-job-2 完成] exit 0",
+	}); err != nil {
+		t.Fatalf("processSystemMessage(empty SessionKey) error = %v", err)
+	}
+
+	mainKey := session.BuildMainSessionKey(defAgent.ID)
+	if hist := defAgent.Sessions.GetHistory(mainKey); len(hist) == 0 {
+		t.Fatalf("expected fallback messages recorded under main session key %q, got none", mainKey)
 	}
 }

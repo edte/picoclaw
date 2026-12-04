@@ -78,22 +78,29 @@ func (c codeModePromptContributor) ContributePrompt(
 	if !promptAllowsTool(req, tools.RunCodeToolName) {
 		return nil, nil
 	}
-	decls := c.registry.RenderTypeScriptDeclarations("exec", tools.RunCodeToolName)
+	decls := c.registry.RenderCodeModeDeclarations()
 	if strings.TrimSpace(decls) == "" {
 		return nil, nil
 	}
 
-	content := strings.Join([]string{
-		"## 代码模式工具调用（仅 `exec` 与 `run_code` 两个顶层工具）",
-		"- 只有两个顶层工具：`exec`（跑 shell 命令，查系统/git/日志）和 `run_code`（运行 JS 调用下方 `tools.*` 内置能力）。",
-		"- 调用下方任意内置能力（如 `tools.mijia`、`tools.cron`、`tools.history`、`tools.help`、`tools.read_file`、`tools.edit_file` 等）时，使用 `run_code` 写简短 JS 并 `return` 结果；单次 `run_code` 可连续调用多个工具并做筛选计算以减少轮次。",
-		"- `tools.<name>(args)` 返回 JSON 字符串时会自动解析为 JS 对象/数组，可直接读取字段；调用失败会抛出异常。",
+	lines := []string{
+		"## 工具调用",
+		"- 用 `run_code` 运行 JS（async 函数体，`return` 结果）。一次可以调用多个 `tools.<name>(args)`，直接筛选结果、做简单计算或换算日期。",
+		"- `tools.<name>(args)` 返回 JSON 时自动解析为 JS 对象/数组；调用失败会抛异常。",
+	}
+	if _, hasShell := c.registry.Get(tools.ShellToolName); hasShell && promptAllowsTool(req, tools.ShellToolName) {
+		lines = append(lines,
+			"- 用 `shell` 跑系统命令。命令中可以用 `picoclaw tool <name> '<json参数>'` 调用下方内置工具，结果可以接到管道。",
+			"- 耗时命令用 `shell` 的 `background: true`。调用立即返回任务 ID，结束后系统会把退出码和输出末尾以 `[shell-job-N 完成]` 发回原会话。",
+		)
+	}
+	content := strings.Join(append(lines,
 		"- 遇到低频运维、配置修改、米家高级用法或定时任务细节时，先调用 `tools.help({topic})` 按需查手册。",
 		"",
 		"```ts",
 		decls,
 		"```",
-	}, "\n")
+	), "\n")
 
 	return []PromptPart{
 		{

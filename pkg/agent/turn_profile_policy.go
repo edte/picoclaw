@@ -5,6 +5,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 func resolveTurnProfileOptions(cfg *config.Config, opts processOptions) (processOptions, error) {
@@ -17,6 +18,9 @@ func resolveTurnProfileOptions(cfg *config.Config, opts processOptions) (process
 	}
 	if !ok {
 		return opts, nil
+	}
+	if _, hadExec := cleanAllowedSet(profile.AllowedTools)["exec"]; cfg.Tools.CodeMode.Enabled && hadExec {
+		profile.AllowedTools = append(profile.AllowedTools, tools.ShellToolName)
 	}
 	opts.TurnProfile = profile
 	if profile.HistoryMode == config.TurnProfileModeOff {

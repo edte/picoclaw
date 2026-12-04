@@ -62,7 +62,7 @@ func (r *ToolRegistry) SetAllowlist(names []string) {
 }
 
 // SetWireAllowlist restricts the tool schemas exposed to the LLM API via
-// ToProviderDefs/GetDefinitions (e.g. only ["exec", "run_code"] in code mode),
+// ToProviderDefs/GetDefinitions (e.g. only ["shell", "run_code"] in code mode),
 // while keeping all registered tools callable internally via Get/ExecuteWithContext.
 // Passing nil clears the wire allowlist.
 func (r *ToolRegistry) SetWireAllowlist(names []string) {
