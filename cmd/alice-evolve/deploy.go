@@ -244,10 +244,11 @@ func (e *Evolver) collectDiffAndUntracked(ctx context.Context, repoDir string, f
 func (e *Evolver) ensureChrootBuildMounts(ctx context.Context) error {
 	script := fmt.Sprintf(`
 set -e
-mkdir -p %[1]s/src %[1]s/go-cache %[1]s/go-pkg /opt/go-cache /opt/go-pkg
+mkdir -p %[1]s/src %[1]s/go-cache %[1]s/go-pkg %[1]s/go-tmp /opt/go-cache /opt/go-pkg /tmp/alice-go-tmp
 grep -q " %[1]s/src " /proc/mounts || mount --bind /opt/src %[1]s/src
 grep -q " %[1]s/go-cache " /proc/mounts || mount --bind /opt/go-cache %[1]s/go-cache
 grep -q " %[1]s/go-pkg " /proc/mounts || mount --bind /opt/go-pkg %[1]s/go-pkg
+grep -q " %[1]s/go-tmp " /proc/mounts || mount --bind /tmp/alice-go-tmp %[1]s/go-tmp
 cp -f /etc/resolv.conf %[1]s/etc/resolv.conf
 `, e.ChrootDir)
 	out, err := e.execCmd(ctx, "/bin/sh", "-c", script)
@@ -361,7 +362,7 @@ func (e *Evolver) buildAndTestPicoclaw(ctx context.Context, files []string) (str
 	pkgs := ChangedGoPackages(files)
 	if len(pkgs) > 0 {
 		testCmd := fmt.Sprintf(
-			"cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOPROXY=off && go test -tags goolm,stdjson -p 2 %s",
+			"cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOTMPDIR=/go-tmp GOPROXY=off && go test -tags goolm,stdjson -p 2 %s",
 			strings.Join(pkgs, " "),
 		)
 		out, err := e.execCmd(ctx, "/usr/sbin/chroot", e.ChrootDir, "/bin/bash", "-c", testCmd)
@@ -373,7 +374,7 @@ func (e *Evolver) buildAndTestPicoclaw(ctx context.Context, files []string) (str
 
 	verTag := fmt.Sprintf("0.3.2+alice.evolve.%s", time.Now().Format("01021504"))
 	buildCmd := fmt.Sprintf(
-		`cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOPROXY=off && go build -tags goolm,stdjson -p 2 -ldflags "-X github.com/sipeed/picoclaw/pkg/config.Version=%s -s -w" -o /tmp/picoclaw.evolve.new ./cmd/picoclaw`,
+		`cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOTMPDIR=/go-tmp GOPROXY=off && go build -tags goolm,stdjson -p 2 -ldflags "-X github.com/sipeed/picoclaw/pkg/config.Version=%s -s -w" -o /go-tmp/picoclaw.evolve.new ./cmd/picoclaw`,
 		verTag,
 	)
 	out, err := e.execCmd(ctx, "/usr/sbin/chroot", e.ChrootDir, "/bin/bash", "-c", buildCmd)
@@ -382,7 +383,7 @@ func (e *Evolver) buildAndTestPicoclaw(ctx context.Context, files []string) (str
 		return logs.String(), fmt.Errorf("go build failed: %w", err)
 	}
 
-	chrootOutBin := filepath.Join(e.ChrootDir, "tmp", "picoclaw.evolve.new")
+	chrootOutBin := filepath.Join("/tmp/alice-go-tmp", "picoclaw.evolve.new")
 	if err := copyFile(chrootOutBin, e.PicoclawStagedBin, 0o755); err != nil {
 		return logs.String(), fmt.Errorf("stage binary failed: %w", err)
 	}
