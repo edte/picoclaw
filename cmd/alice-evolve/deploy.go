@@ -182,7 +182,7 @@ func (e *Evolver) Status(ctx context.Context) StatusResponse {
 	}
 	e.mu.Unlock()
 
-	goVer, _ := e.execCmd(ctx, "chroot", e.ChrootDir, "/usr/local/go/bin/go", "version")
+	goVer, _ := e.execCmd(ctx, "/usr/sbin/chroot", e.ChrootDir, "/usr/local/go/bin/go", "version")
 	swapRaw, _ := os.ReadFile("/proc/swaps")
 	swapActive := strings.Contains(string(swapRaw), "/opt/swapfile") || len(strings.Split(strings.TrimSpace(string(swapRaw)), "\n")) > 1
 
@@ -361,10 +361,10 @@ func (e *Evolver) buildAndTestPicoclaw(ctx context.Context, files []string) (str
 	pkgs := ChangedGoPackages(files)
 	if len(pkgs) > 0 {
 		testCmd := fmt.Sprintf(
-			"cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOPROXY=https://goproxy.cn,direct GOSUMDB=sum.golang.google.cn && go test -tags goolm,stdjson -p 2 %s",
+			"cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOPROXY=off && go test -tags goolm,stdjson -p 2 %s",
 			strings.Join(pkgs, " "),
 		)
-		out, err := e.execCmd(ctx, "chroot", e.ChrootDir, "/bin/bash", "-c", testCmd)
+		out, err := e.execCmd(ctx, "/usr/sbin/chroot", e.ChrootDir, "/bin/bash", "-c", testCmd)
 		logs.WriteString("=== go test ===\n" + out + "\n")
 		if err != nil {
 			return logs.String(), fmt.Errorf("go test failed: %w", err)
@@ -373,10 +373,10 @@ func (e *Evolver) buildAndTestPicoclaw(ctx context.Context, files []string) (str
 
 	verTag := fmt.Sprintf("0.3.2+alice.evolve.%s", time.Now().Format("01021504"))
 	buildCmd := fmt.Sprintf(
-		`cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOPROXY=https://goproxy.cn,direct GOSUMDB=sum.golang.google.cn && go build -tags goolm,stdjson -p 2 -ldflags "-X github.com/sipeed/picoclaw/pkg/config.Version=%s -s -w" -o /tmp/picoclaw.evolve.new ./cmd/picoclaw`,
+		`cd /src/picoclaw && export PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=450MiB GOGC=50 GOCACHE=/go-cache GOPATH=/go-pkg GOPROXY=off && go build -tags goolm,stdjson -p 2 -ldflags "-X github.com/sipeed/picoclaw/pkg/config.Version=%s -s -w" -o /tmp/picoclaw.evolve.new ./cmd/picoclaw`,
 		verTag,
 	)
-	out, err := e.execCmd(ctx, "chroot", e.ChrootDir, "/bin/bash", "-c", buildCmd)
+	out, err := e.execCmd(ctx, "/usr/sbin/chroot", e.ChrootDir, "/bin/bash", "-c", buildCmd)
 	logs.WriteString("=== go build ===\n" + out + "\n")
 	if err != nil {
 		return logs.String(), fmt.Errorf("go build failed: %w", err)
@@ -424,7 +424,7 @@ func (e *Evolver) testOxbridge(ctx context.Context, files []string) (string, err
 			"cd /src/open-xiaoai-bridge && /app/.venv/bin/python -m py_compile %s",
 			strings.Join(pyFiles, " "),
 		)
-		out, err := e.execCmd(ctx, "chroot", e.ChrootDir, "/bin/bash", "-c", compileCmd)
+		out, err := e.execCmd(ctx, "/usr/sbin/chroot", e.ChrootDir, "/bin/bash", "-c", compileCmd)
 		logs.WriteString("=== py_compile ===\n" + out + "\n")
 		if err != nil {
 			return logs.String(), fmt.Errorf("py_compile failed: %w", err)
@@ -442,7 +442,7 @@ func (e *Evolver) testOxbridge(ctx context.Context, files []string) (string, err
 			"cd /src/open-xiaoai-bridge && PYTHONPATH=/src/open-xiaoai-bridge /app/.venv/bin/python -m unittest -v %s",
 			strings.Join(tests, " "),
 		)
-		out, err := e.execCmd(ctx, "chroot", e.ChrootDir, "/bin/bash", "-c", testCmd)
+		out, err := e.execCmd(ctx, "/usr/sbin/chroot", e.ChrootDir, "/bin/bash", "-c", testCmd)
 		logs.WriteString("=== unittest ===\n" + out + "\n")
 		if err != nil {
 			return logs.String(), fmt.Errorf("unittest failed: %w", err)
