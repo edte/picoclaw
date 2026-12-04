@@ -90,7 +90,7 @@ func (c codeModePromptContributor) ContributePrompt(
 	}
 	if _, hasShell := c.registry.Get(tools.ShellToolName); hasShell && promptAllowsTool(req, tools.ShellToolName) {
 		lines = append(lines,
-			"- 用 `shell` 跑系统命令。命令中可以用 `picoclaw tool <name> '<json参数>'` 调用下方内置工具，结果可以接到管道。",
+			"- 用 `shell` 跑系统命令。命令中可以用 `alice <工具> --参数 值` 调用内置工具，`alice <工具> --help` 查看参数，输出可以接到管道。",
 			"- 耗时命令用 `shell` 的 `background: true`，立即返回任务 ID 和实时日志路径。命令自行退出或超时会自动回报，无需轮询。",
 		)
 	}

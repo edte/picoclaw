@@ -222,6 +222,20 @@ func TestToolBridge_CLIAndEnvIsolation(t *testing.T) {
 	if code != 0 || strings.TrimSpace(stdout.String()) != "pico|pico:chat-42|session-42|bob" {
 		t.Fatalf("echo_ctx stdin exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
+	for _, args := range [][]string{{"echo-ctx", "Alice Chen"}, {"echo_ctx", "--name", "Alice Chen"}, {"echo_ctx", "--name=Alice Chen"}} {
+		stdout.Reset()
+		stderr.Reset()
+		code = RunToolCLI(args, strings.NewReader(""), &stdout, &stderr)
+		if code != 0 || strings.TrimSpace(stdout.String()) != "pico|pico:chat-42|session-42|Alice Chen" {
+			t.Fatalf("%v: exit=%d stdout=%q stderr=%q", args, code, stdout.String(), stderr.String())
+		}
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = RunToolCLI([]string{"echo_ctx", "--help"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "--name (string, required)") {
+		t.Fatalf("tool help exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
 
 	// 4. Tool error returns exit 1 on stderr
 	stdout.Reset()
@@ -248,6 +262,8 @@ func TestToolBridge_CLIAndEnvIsolation(t *testing.T) {
 	}{
 		{[]string{"unknown_tool"}, 1},
 		{[]string{"echo_ctx", `[]`}, 2},
+		{[]string{"echo_ctx", "--unknown", "value"}, 2},
+		{[]string{"echo_ctx", "--name"}, 2},
 	} {
 		stdout.Reset()
 		stderr.Reset()

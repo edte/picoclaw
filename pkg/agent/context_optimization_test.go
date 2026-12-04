@@ -297,9 +297,12 @@ func TestCodeModeBackgroundShellWakesOriginSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 2; {
 		select {
 		case msg := <-msgBus.OutboundChan():
+			if msg.Context.Raw[metadataKeyOutboundKind] != outboundKindFinal {
+				continue
+			}
 			if msg.Channel != "pico" || msg.ChatID != chatID || msg.SessionKey != key {
 				t.Fatalf("response did not return to the original session: %#v", msg)
 			}
@@ -312,6 +315,7 @@ func TestCodeModeBackgroundShellWakesOriginSession(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		i++
 	}
 	for _, msg := range agent.Sessions.GetHistory(key) {
 		if msg.Role == "user" && strings.HasPrefix(msg.Content, "[System: async:shell] [shell-job-") &&

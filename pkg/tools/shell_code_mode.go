@@ -32,7 +32,7 @@ const (
 // ShellTool is the max-style `shell` wire tool for code mode: one command,
 // stdout+stderr together, optional background run that wakes the agent
 // with the result when it ends. Commands can call built-in tools through
-// `picoclaw tool <name> '<json>'` (see ToolBridge).
+// `alice <name> ...` (see ToolBridge).
 type ShellTool struct {
 	exec    *ExecTool
 	timeout time.Duration
@@ -58,7 +58,7 @@ func (t *ShellTool) Description() string {
 		"Runs a command with %s and returns its exit status and combined stdout/stderr. "+
 			"%ds by default, timeout_ms at most %d. "+
 			"The command gets no input: run nothing interactive. Built-in tools are callable from the command as "+
-			"`picoclaw tool <name> '<json args>'` (prints the result; `picoclaw tool` lists them). "+
+			"`alice <tool> --argument value` (prints the result; `alice <tool> --help` shows its arguments). "+
 			"With background true it returns a job ID and live log path at once. "+
 			"Default %d hours, timeout_ms at most %d. Use shell_jobs to inspect or stop the job. "+
 			"The exit status and output tail are returned automatically as [shell-job-N 完成].",
@@ -135,9 +135,13 @@ func (t *ShellTool) run(ctx context.Context, command, cwd string, timeout time.D
 	defer cancel()
 	env, release := t.bridge.Bind(cmdCtx)
 	defer release()
+	var cliDir string
+	if len(env) > 0 {
+		cliDir = t.bridge.cliBinDir()
+	}
 
 	cmd := newShellCommand(cmdCtx, command, cwd)
-	cmd.Env = append(shellBaseEnv(), env...)
+	cmd.Env = append(shellBaseEnv(cliDir), env...)
 	cmd.Cancel = func() error { return terminateProcessTree(cmd) }
 	cmd.WaitDelay = shellPipeWaitLimit
 	cmd.Stdout = output
@@ -163,22 +167,30 @@ func (t *ShellTool) run(ctx context.Context, command, cwd string, timeout time.D
 	return -1, err
 }
 
-// shellBaseEnv puts the picoclaw binary's directory first in PATH so
-// `picoclaw tool ...` resolves inside commands.
-func shellBaseEnv() []string {
+// shellBaseEnv makes the tool CLI and the gateway binary available in PATH.
+func shellBaseEnv(cliDir string) []string {
 	env := os.Environ()
 	exe, err := os.Executable()
 	if err != nil {
 		return env
 	}
-	dir := filepath.Dir(exe)
+	path := filepath.Dir(exe)
+	separator := string(os.PathListSeparator)
+	if cliDir != "" {
+		path = cliDir + separator + path
+		env = append(env, aliceBinaryEnv+"="+exe)
+	}
 	for i, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
-			env[i] = "PATH=" + dir + string(os.PathListSeparator) + strings.TrimPrefix(kv, "PATH=")
+		key, value, _ := strings.Cut(kv, "=")
+		if key == "PATH" || (runtime.GOOS == "windows" && strings.EqualFold(key, "PATH")) {
+			env[i] = key + "=" + path + separator + value
 			return env
 		}
 	}
-	return append(env, "PATH="+dir+string(os.PathListSeparator)+"/usr/sbin:/usr/bin:/sbin:/bin")
+	if runtime.GOOS != "windows" {
+		path += separator + "/usr/sbin:/usr/bin:/sbin:/bin"
+	}
+	return append(env, "PATH="+path)
 }
 
 func shellResult(out string, code int, err error, timeout time.Duration) *ToolResult {
