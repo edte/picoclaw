@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/isolation"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -40,8 +39,6 @@ type ShellTool struct {
 	bridge  *ToolBridge
 }
 
-var shellJobSeq atomic.Uint64
-
 func NewShellTool(execTool *ExecTool, bridge *ToolBridge) *ShellTool {
 	timeout := execTool.timeout
 	if timeout <= 0 {
@@ -62,9 +59,9 @@ func (t *ShellTool) Description() string {
 			"%ds by default, timeout_ms at most %d. "+
 			"The command gets no input: run nothing interactive. Built-in tools are callable from the command as "+
 			"`picoclaw tool <name> '<json args>'` (prints the result; `picoclaw tool` lists them). "+
-			"With background true it runs in the background instead and its id, shell-job-N, comes back at once; "+
-			"%d hours by default, timeout_ms at most %d; when it ends, its exit status and the end of its output "+
-			"come back to you as [shell-job-N 完成] — do not poll.",
+			"With background true it returns a job ID and live log path at once. "+
+			"Default %d hours, timeout_ms at most %d. Use shell_jobs to inspect or stop the job. "+
+			"The exit status and output tail are returned automatically as [shell-job-N 完成].",
 		interpreter, int(t.timeout.Seconds()), maxShellTimeout.Milliseconds(),
 		int(defaultShellBgTimeout.Hours()), maxShellBgTimeout.Milliseconds(),
 	)
@@ -116,33 +113,24 @@ func (t *ShellTool) ExecuteAsync(ctx context.Context, args map[string]any, cb As
 	if !background {
 		timeout := clampTimeout(args["timeout_ms"], t.timeout, maxShellTimeout)
 		started := time.Now()
-		out, code, err := t.run(ctx, command, cwd, timeout)
+		var out shellOutput
+		code, err := t.run(ctx, command, cwd, timeout, &out)
 		logger.DebugCF("tool", "Shell command finished", map[string]any{
 			"command":     command,
 			"exit":        code,
 			"duration_ms": time.Since(started).Milliseconds(),
 		})
-		return shellResult(out, code, err, timeout)
+		return shellResult(out.String(), code, err, timeout)
 	}
 
 	if cb == nil {
 		return ErrorResult("shell: background requires a completion handler")
 	}
 	timeout := clampTimeout(args["timeout_ms"], defaultShellBgTimeout, maxShellBgTimeout)
-	jobID := fmt.Sprintf("shell-job-%d", shellJobSeq.Add(1))
-	bgCtx := context.WithoutCancel(ctx)
-	started := time.Now()
-	logger.InfoCF("tool", "Shell background job started", map[string]any{"job": jobID, "command": command})
-	go func() {
-		out, code, err := t.run(bgCtx, command, cwd, timeout)
-		msg := formatShellJobDone(jobID, command, out, code, err, time.Since(started))
-		logger.DebugCF("tool", "Shell background job finished", map[string]any{"job": jobID, "result": msg})
-		cb(bgCtx, &ToolResult{ForLLM: msg, Silent: true})
-	}()
-	return AsyncResult(fmt.Sprintf("%s started in the background; you will be told when it ends.", jobID))
+	return t.startJob(ctx, command, cwd, timeout, cb)
 }
 
-func (t *ShellTool) run(ctx context.Context, command, cwd string, timeout time.Duration) (string, int, error) {
+func (t *ShellTool) run(ctx context.Context, command, cwd string, timeout time.Duration, output io.Writer) (int, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	env, release := t.bridge.Bind(cmdCtx)
@@ -152,28 +140,27 @@ func (t *ShellTool) run(ctx context.Context, command, cwd string, timeout time.D
 	cmd.Env = append(shellBaseEnv(), env...)
 	cmd.Cancel = func() error { return terminateProcessTree(cmd) }
 	cmd.WaitDelay = shellPipeWaitLimit
-	var out shellOutput
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	cmd.Stdout = output
+	cmd.Stderr = output
 	if err := isolation.Start(cmd); err != nil {
-		if cmdCtx.Err() != nil {
-			return "", -1, cmdCtx.Err()
+		if cause := context.Cause(cmdCtx); cause != nil {
+			return -1, cause
 		}
-		return "", -1, fmt.Errorf("failed to start command: %w", err)
+		return -1, fmt.Errorf("failed to start command: %w", err)
 	}
 
 	err := cmd.Wait()
 	if err == nil {
-		return out.String(), 0, nil
+		return 0, nil
 	}
-	if cmdCtx.Err() != nil {
-		return out.String(), -1, cmdCtx.Err()
+	if cause := context.Cause(cmdCtx); cause != nil {
+		return -1, cause
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() >= 0 {
-		return out.String(), exitErr.ExitCode(), nil
+		return exitErr.ExitCode(), nil
 	}
-	return out.String(), -1, err
+	return -1, err
 }
 
 // shellBaseEnv puts the picoclaw binary's directory first in PATH so
@@ -209,28 +196,6 @@ func shellResult(out string, code int, err error, timeout time.Duration) *ToolRe
 		return &ToolResult{ForLLM: fmt.Sprintf("%s\n[%v]", out, err), Silent: true, IsError: true}
 	}
 	return &ToolResult{ForLLM: fmt.Sprintf("%s\n[exit %d]", out, code), Silent: true, IsError: code != 0}
-}
-
-func formatShellJobDone(jobID, command, out string, code int, err error, took time.Duration) string {
-	status := fmt.Sprintf("exit %d", code)
-	if errors.Is(err, context.DeadlineExceeded) {
-		status = "stopped: timed out"
-	} else if err != nil {
-		status = err.Error()
-	}
-	if len(out) > shellBgNotifyTailBytes {
-		start := len(out) - shellBgNotifyTailBytes
-		for !utf8.RuneStart(out[start]) {
-			start++
-		}
-		out = "…" + out[start:]
-	}
-	if out == "" {
-		out = "(no output)"
-	}
-	title, _, _ := strings.Cut(command, "\n")
-	return fmt.Sprintf("[%s 完成] %s, took %s\ncommand: %s\noutput tail:\n%s",
-		jobID, status, took.Round(time.Second), title, out)
 }
 
 // shellOutput keeps the beginning and the actual end of large outputs.

@@ -96,6 +96,7 @@ func TestShellTool_BackgroundAutoWakeup(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell commands")
 	}
+	t.Setenv(config.EnvHome, t.TempDir())
 	sh := newTestCodeModeShell(t, t.TempDir())
 	for _, tt := range []struct {
 		name    string

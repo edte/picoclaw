@@ -631,7 +631,7 @@ toolLoop:
 				return
 			}
 
-			content = al.cfg.FilterSensitiveData(content)
+			content = al.GetConfig().FilterSensitiveData(content)
 
 			logger.InfoCF("agent", "Async tool completed, publishing result",
 				map[string]any{

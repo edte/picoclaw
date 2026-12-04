@@ -91,8 +91,11 @@ func (c codeModePromptContributor) ContributePrompt(
 	if _, hasShell := c.registry.Get(tools.ShellToolName); hasShell && promptAllowsTool(req, tools.ShellToolName) {
 		lines = append(lines,
 			"- 用 `shell` 跑系统命令。命令中可以用 `picoclaw tool <name> '<json参数>'` 调用下方内置工具，结果可以接到管道。",
-			"- 耗时命令用 `shell` 的 `background: true`。调用立即返回任务 ID，结束后系统会把退出码和输出末尾以 `[shell-job-N 完成]` 发回原会话。",
+			"- 耗时命令用 `shell` 的 `background: true`，立即返回任务 ID 和实时日志路径。命令自行退出或超时会自动回报，无需轮询。",
 		)
+	}
+	if _, hasJobs := c.registry.Get(tools.ShellJobsToolName); hasJobs {
+		lines = append(lines, "- 用户问后台任务进度时，用 `tools.shell_jobs` 的 `list`、`status` 或 `tail`。用户要求叫停时，用 `stop` 并根据实际状态回复。")
 	}
 	content := strings.Join(append(lines,
 		"- 遇到低频运维、配置修改、米家高级用法或定时任务细节时，先调用 `tools.help({topic})` 按需查手册。",

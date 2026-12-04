@@ -244,6 +244,7 @@ func TestCodeModeBackgroundShellWakesOriginSession(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell commands")
 	}
+	t.Setenv(config.EnvHome, t.TempDir())
 	cfg := config.DefaultConfig()
 	cfg.Agents.Defaults.Workspace = t.TempDir()
 	cfg.Tools.CodeMode.Enabled = true
@@ -266,6 +267,9 @@ func TestCodeModeBackgroundShellWakesOriginSession(t *testing.T) {
 	agent := al.GetRegistry().GetDefaultAgent()
 	if _, ok := agent.Tools.Get("exec"); ok {
 		t.Fatal("code mode registered legacy exec")
+	}
+	if _, ok := agent.Tools.Get(tools.ShellJobsToolName); !ok {
+		t.Fatal("code mode did not register shell job management")
 	}
 	if defs := agent.Tools.ToProviderDefs(); len(defs) != 2 || defs[0].Function.Name != tools.RunCodeToolName ||
 		defs[1].Function.Name != tools.ShellToolName {

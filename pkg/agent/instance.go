@@ -90,8 +90,9 @@ func NewAgentInstance(
 	allowReadPaths := buildAllowReadPatterns(cfg)
 	allowWritePaths := compilePatterns(cfg.Tools.AllowWritePaths)
 	agentToolAllowlist := resolveAgentToolAllowlist(definition)
-	if cfg.Tools.CodeMode.Enabled && slices.Contains(agentToolAllowlist, "exec") {
-		agentToolAllowlist = append(agentToolAllowlist, tools.ShellToolName)
+	if cfg.Tools.CodeMode.Enabled &&
+		(slices.Contains(agentToolAllowlist, "exec") || slices.Contains(agentToolAllowlist, tools.ShellToolName)) {
+		agentToolAllowlist = append(agentToolAllowlist, tools.ShellToolName, tools.ShellJobsToolName)
 	}
 	agentMCPServerAllowlist := resolveAgentMCPServerAllowlist(definition)
 
@@ -119,7 +120,11 @@ func NewAgentInstance(
 			logger.ErrorCF("agent", "Failed to initialize exec tool; continuing without exec",
 				map[string]any{"error": err.Error()})
 		} else if cfg.Tools.CodeMode.Enabled {
-			toolsRegistry.Register(tools.NewShellTool(execTool, tools.NewToolBridge(toolsRegistry)))
+			shell := tools.NewShellTool(execTool, tools.NewToolBridge(toolsRegistry))
+			toolsRegistry.Register(shell)
+			if _, ok := toolsRegistry.Get(tools.ShellToolName); ok {
+				toolsRegistry.Register(tools.NewShellJobsTool(shell))
+			}
 		} else {
 			toolsRegistry.Register(execTool)
 		}
