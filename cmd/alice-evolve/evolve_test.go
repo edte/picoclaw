@@ -158,3 +158,44 @@ func TestDeploy_OxbridgeAutoRollbackOnFailedHealthcheck(t *testing.T) {
 		t.Fatalf("expected last deploy status=rolled_back, got %+v", st.LastDeploy)
 	}
 }
+
+func TestGitChangedFiles_PreservesLeadingPorcelainSpace(t *testing.T) {
+	tmp := t.TempDir()
+	ev := &Evolver{GitBin: "git"}
+	ctx := context.Background()
+
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := ev.execCmd(ctx, "git", append([]string{"-C", tmp}, args...)...); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, out)
+		}
+	}
+	run("init", "-b", "alice-settings")
+	run("config", "user.name", "test")
+	run("config", "user.email", "test@example.com")
+
+	shellPath := filepath.Join(tmp, "pkg", "tools", "shell.go")
+	if err := os.MkdirAll(filepath.Dir(shellPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shellPath, []byte("package tools\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "pkg/tools/shell.go")
+	run("commit", "-m", "init")
+
+	// Unstaged modification produces " M pkg/tools/shell.go" (leading space in col 0!)
+	if err := os.WriteFile(shellPath, []byte("package tools\n// edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files, err := ev.gitChangedFiles(ctx, tmp)
+	if err != nil {
+		t.Fatalf("gitChangedFiles: %v", err)
+	}
+	if len(files) != 1 || files[0] != "pkg/tools/shell.go" {
+		t.Fatalf("files = %#v, want [\"pkg/tools/shell.go\"]", files)
+	}
+	if err := CheckChangedFiles("picoclaw", files); err == nil {
+		t.Fatalf("expected CheckChangedFiles to block pkg/tools/shell.go")
+	}
+}

@@ -114,7 +114,7 @@ func (e *Evolver) execCmd(ctx context.Context, name string, args ...string) (str
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	err := cmd.Run()
-	return strings.TrimSpace(out.String()), err
+	return strings.TrimRight(out.String(), "\r\n"), err
 }
 
 func (e *Evolver) checkHealthOnce(url string) error {
