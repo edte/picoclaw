@@ -813,3 +813,108 @@ func writeOutputItemDoneSSE(w http.ResponseWriter, item map[string]any, response
 	fmt.Fprintf(w, "data: %s\n\n", string(completedBytes))
 	fmt.Fprintf(w, "data: [DONE]\n\n")
 }
+
+func TestBuildCodexParams_ReasoningEffort(t *testing.T) {
+	cases := []struct {
+		level any
+		want  string
+	}{
+		{level: "low", want: "low"},
+		{level: "medium", want: "medium"},
+		{level: "high", want: "high"},
+		{level: "xhigh", want: "xhigh"},
+		{level: "off", want: "low"},
+		{level: "adaptive", want: ""},
+		{level: "", want: ""},
+		{level: nil, want: ""},
+	}
+	for _, tc := range cases {
+		opts := map[string]any{}
+		if tc.level != nil {
+			opts["thinking_level"] = tc.level
+		}
+		params := buildCodexParams([]Message{{Role: "user", Content: "hi"}}, nil, "gpt-6.2-sol", opts, false)
+		if got := string(params.Reasoning.Effort); got != tc.want {
+			t.Errorf("thinking_level=%v: Reasoning.Effort = %q, want %q", tc.level, got, tc.want)
+		}
+	}
+}
+
+func TestCodexProvider_SupportsThinking(t *testing.T) {
+	p := NewCodexProvider("test-token", "acc-123")
+	if !p.SupportsThinking() {
+		t.Fatal("CodexProvider.SupportsThinking() = false, want true")
+	}
+}
+
+func TestCodexProvider_ChatStream(t *testing.T) {
+	var receivedEffort string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		if reasoning, ok := body["reasoning"].(map[string]any); ok {
+			if eff, ok := reasoning["effort"].(string); ok {
+				receivedEffort = eff
+			}
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		deltas := []string{"你好，", "主人！"}
+		for i, d := range deltas {
+			ev, _ := json.Marshal(map[string]any{
+				"type":            "response.output_text.delta",
+				"sequence_number": i + 1,
+				"delta":           d,
+			})
+			fmt.Fprintf(w, "event: response.output_text.delta\ndata: %s\n\n", string(ev))
+		}
+		completed, _ := json.Marshal(map[string]any{
+			"type":            "response.completed",
+			"sequence_number": 3,
+			"response": map[string]any{
+				"id":     "resp_stream_1",
+				"status": "completed",
+				"output": []map[string]any{{
+					"type": "message",
+					"role": "assistant",
+					"content": []map[string]any{{
+						"type": "output_text",
+						"text": "你好，主人！",
+					}},
+				}},
+			},
+		})
+		fmt.Fprintf(w, "event: response.completed\ndata: %s\n\ndata: [DONE]\n\n", string(completed))
+	}))
+	defer server.Close()
+
+	p := &CodexProvider{
+		client:    createOpenAITestClient(server.URL, "test-token", "acc-123"),
+		accountID: "acc-123",
+	}
+
+	var chunks []string
+	resp, err := p.ChatStream(
+		t.Context(),
+		[]Message{{Role: "user", Content: "hi"}},
+		nil,
+		"gpt-6.2-sol",
+		map[string]any{"thinking_level": "low"},
+		func(accumulated string) {
+			chunks = append(chunks, accumulated)
+		},
+	)
+	if err != nil {
+		t.Fatalf("ChatStream() error = %v", err)
+	}
+	if receivedEffort != "low" {
+		t.Fatalf("received reasoning.effort = %q, want %q", receivedEffort, "low")
+	}
+	if len(chunks) != 2 || chunks[0] != "你好，" || chunks[1] != "你好，主人！" {
+		t.Fatalf("chunks = %#v, want accumulated deltas", chunks)
+	}
+	if resp == nil || resp.Content != "你好，主人！" {
+		t.Fatalf("resp.Content = %#v, want %q", resp, "你好，主人！")
+	}
+}

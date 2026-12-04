@@ -9,6 +9,7 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v3/shared"
 
 	"github.com/sipeed/picoclaw/pkg/auth"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -57,6 +58,30 @@ func NewCodexProviderWithTokenSource(
 
 func (p *CodexProvider) Chat(
 	ctx context.Context, messages []Message, tools []ToolDefinition, model string, options map[string]any,
+) (*LLMResponse, error) {
+	return p.chatStreamInternal(ctx, messages, tools, model, options, nil)
+}
+
+// ChatStream implements providers.StreamingProvider by forwarding incremental
+// accumulated output text as response.output_text.delta events arrive.
+func (p *CodexProvider) ChatStream(
+	ctx context.Context,
+	messages []Message,
+	tools []ToolDefinition,
+	model string,
+	options map[string]any,
+	onChunk func(accumulated string),
+) (*LLMResponse, error) {
+	return p.chatStreamInternal(ctx, messages, tools, model, options, onChunk)
+}
+
+func (p *CodexProvider) chatStreamInternal(
+	ctx context.Context,
+	messages []Message,
+	tools []ToolDefinition,
+	model string,
+	options map[string]any,
+	onChunk func(accumulated string),
 ) (*LLMResponse, error) {
 	var opts []option.RequestOption
 	accountID := p.accountID
@@ -108,8 +133,11 @@ func (p *CodexProvider) Chat(
 	streamedOutputItems := make([]responses.ResponseOutputItemUnion, 0)
 	for stream.Next() {
 		evt := stream.Current()
-		if evt.Type == "response.output_text.delta" {
+		if evt.Type == "response.output_text.delta" && evt.Delta != "" {
 			streamedText.WriteString(evt.Delta)
+			if onChunk != nil {
+				onChunk(streamedText.String())
+			}
 		}
 		if evt.Type == "response.output_item.done" {
 			itemEvt := evt.AsResponseOutputItemDone()
@@ -180,6 +208,12 @@ func (p *CodexProvider) GetDefaultModel() string {
 
 func (p *CodexProvider) SupportsNativeSearch() bool {
 	return p.enableWebSearch
+}
+
+// SupportsThinking implements providers.ThinkingCapable so model thinking_level
+// (e.g. "low", "medium", "high", "xhigh") is forwarded as reasoning.effort.
+func (p *CodexProvider) SupportsThinking() bool {
+	return true
 }
 
 func resolveCodexModel(model string) (string, string) {
@@ -255,7 +289,34 @@ func buildCodexParams(
 		params.Tools = orc.TranslateTools(tools, enableWebSearch)
 	}
 
+	if effort := mapCodexReasoningEffort(options["thinking_level"]); effort != "" {
+		params.Reasoning = shared.ReasoningParam{
+			Effort: effort,
+		}
+	}
+
 	return params
+}
+
+func mapCodexReasoningEffort(raw any) shared.ReasoningEffort {
+	level, ok := raw.(string)
+	if !ok {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "off", "low":
+		// Codex reasoning models like gpt-6.2-sol reject "none" with HTTP 400;
+		// "low" is the fastest universally supported effort on the Codex backend.
+		return shared.ReasoningEffortLow
+	case "medium":
+		return shared.ReasoningEffortMedium
+	case "high":
+		return shared.ReasoningEffortHigh
+	case "xhigh":
+		return shared.ReasoningEffortXhigh
+	default:
+		return ""
+	}
 }
 
 func CreateCodexTokenSource() func() (string, string, error) {
