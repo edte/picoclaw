@@ -32,11 +32,12 @@ func (h *Handler) registerSessionRoutes(mux *http.ServeMux) {
 
 // sessionFile mirrors the on-disk session JSON structure from pkg/session.
 type sessionFile struct {
-	Key      string              `json:"key"`
-	Messages []providers.Message `json:"messages"`
-	Summary  string              `json:"summary,omitempty"`
-	Created  time.Time           `json:"created"`
-	Updated  time.Time           `json:"updated"`
+	Key       string              `json:"key"`
+	Messages  []providers.Message `json:"messages"`
+	Summary   string              `json:"summary,omitempty"`
+	Created   time.Time           `json:"created"`
+	Updated   time.Time           `json:"updated"`
+	Reactions map[string]string   `json:"-"`
 }
 
 // sessionListItem is a lightweight summary returned by GET /api/sessions.
@@ -57,6 +58,9 @@ type sessionListItem struct {
 type sessionChatMessage struct {
 	Role        string                  `json:"role"`
 	Content     string                  `json:"content"`
+	MessageID   string                  `json:"message_id,omitempty"`
+	Reaction    string                  `json:"reaction,omitempty"`
+	ReplyTo     string                  `json:"reply_to,omitempty"`
 	Kind        string                  `json:"kind,omitempty"`
 	ModelName   string                  `json:"model_name,omitempty"`
 	CreatedAt   *time.Time              `json:"created_at,omitempty"`
@@ -206,8 +210,8 @@ func (h *Handler) readSessionMessages(path string, skip int) ([]providers.Messag
 			continue
 		}
 
-		var msg providers.Message
-		if err := json.Unmarshal(line, &msg); err != nil {
+		msg, err := memory.DecodeTranscriptMessage(line)
+		if err != nil {
 			continue
 		}
 		if messageutil.IsTransientAssistantThoughtMessage(msg) {
@@ -252,11 +256,12 @@ func (h *Handler) readJSONLSession(dir, sessionKey string) (sessionFile, error) 
 	}
 
 	return sessionFile{
-		Key:      meta.Key,
-		Messages: messages,
-		Summary:  meta.Summary,
-		Created:  created,
-		Updated:  updated,
+		Key:       meta.Key,
+		Messages:  messages,
+		Summary:   meta.Summary,
+		Created:   created,
+		Updated:   updated,
+		Reactions: meta.Reactions,
 	}, nil
 }
 
@@ -559,6 +564,10 @@ func sessionTranscriptMessages(
 
 	for _, msg := range messages {
 		attachments := sessionAttachments(msg)
+		var messageID, replyTo string
+		if msg.Chat != nil {
+			messageID, replyTo = msg.Chat.ID, msg.Chat.ReplyTo
+		}
 
 		switch msg.Role {
 		case "tool":
@@ -568,6 +577,8 @@ func sessionTranscriptMessages(
 			chatMsg := sessionChatMessage{
 				Role:        "user",
 				Content:     cleanVoiceUserText(msg.Content),
+				MessageID:   messageID,
+				ReplyTo:     replyTo,
 				ModelName:   msg.ModelName,
 				CreatedAt:   msg.CreatedAt,
 				Media:       append([]string(nil), msg.Media...),
@@ -618,6 +629,8 @@ func sessionTranscriptMessages(
 			chatMsg := sessionChatMessage{
 				Role:        "assistant",
 				Content:     content,
+				MessageID:   messageID,
+				ReplyTo:     replyTo,
 				ModelName:   msg.ModelName,
 				CreatedAt:   msg.CreatedAt,
 				Media:       append([]string(nil), msg.Media...),
@@ -1090,6 +1103,9 @@ func writeSessionDetail(w http.ResponseWriter, sessionID string, sess sessionFil
 		}
 	}
 	messages := detailSessionMessages(sess.Messages, toolFeedbackMaxArgsLength)
+	for i := range messages {
+		messages[i].Reaction = sess.Reactions[messages[i].MessageID]
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{

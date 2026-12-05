@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 
@@ -130,6 +131,14 @@ func (b *JSONLBackend) AddFullMessage(sessionKey string, msg providers.Message) 
 	if err := b.store.AddFullMessage(context.Background(), sessionKey, msg); err != nil {
 		log.Printf("session: add full message: %v", err)
 	}
+}
+
+func (b *JSONLBackend) SetChatReaction(sessionKey, messageID, emoji string) error {
+	store, ok := b.store.(*memory.JSONLStore)
+	if !ok {
+		return errors.New("chat reaction storage is unavailable")
+	}
+	return store.SetChatReaction(b.resolveSessionKey(sessionKey), messageID, emoji)
 }
 
 func (b *JSONLBackend) GetHistory(key string) []providers.Message {

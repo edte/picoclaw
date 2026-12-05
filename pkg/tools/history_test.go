@@ -150,3 +150,34 @@ func TestHelpTool_Manuals(t *testing.T) {
 		t.Fatalf("expected error for unknown topic")
 	}
 }
+
+func TestHistoryTool_FiltersBySender(t *testing.T) {
+	ctx := context.Background()
+	workspace := t.TempDir()
+	store, err := memory.NewJSONLStore(filepath.Join(workspace, "sessions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range []providers.Message{
+		{Role: "user", Content: "first person", Chat: &providers.ChatMessage{Sender: "Tester", SenderID: "qq-contact"}},
+		{Role: "user", Content: "older message"},
+		{Role: "assistant", Content: "assistant reply"},
+	} {
+		if err := store.AddFullMessage(ctx, "chat", msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	history := NewHistoryTool(workspace)
+	for who, want := range map[string]string{
+		"tesT": "Tester: first person", "qq-contact": "Tester: first person",
+		"assistant": "assistant reply", "unknown": "没有找到匹配的历史记录",
+	} {
+		t.Run(who, func(t *testing.T) {
+			result := history.Execute(ctx, map[string]any{"who": who})
+			if result.IsError || !strings.Contains(result.ForLLM, want) ||
+				strings.Contains(result.ForLLM, "older message") {
+				t.Fatalf("sender filter = %q, want %q without the older message", result.ForLLM, want)
+			}
+		})
+	}
+}

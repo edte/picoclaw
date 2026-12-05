@@ -203,6 +203,9 @@ func outboundMessageEditPayload(msg bus.OutboundMessage, content string) map[str
 	payload := map[string]any{
 		"content": content,
 	}
+	if msg.ReplyToMessageID != "" {
+		payload["reply_to"] = msg.ReplyToMessageID
+	}
 	if len(msg.Context.Raw) == 0 {
 		return payload
 	}
@@ -2010,6 +2013,22 @@ func (m *Manager) UnregisterChannel(name string) {
 // delivered (or all retries are exhausted), which preserves ordering when
 // a subsequent operation depends on the message having been sent.
 func (m *Manager) SendMessage(ctx context.Context, msg bus.OutboundMessage) error {
+	_, err := m.sendMessage(ctx, msg, false)
+	return err
+}
+
+// SentMessagePart is the text and platform IDs of a delivered message chunk.
+type SentMessagePart struct {
+	Content string
+	IDs     []string
+}
+
+// SendMessageWithIDs waits for delivery and reports any sent parts.
+func (m *Manager) SendMessageWithIDs(ctx context.Context, msg bus.OutboundMessage) ([]SentMessagePart, error) {
+	return m.sendMessage(ctx, msg, true)
+}
+
+func (m *Manager) sendMessage(ctx context.Context, msg bus.OutboundMessage, requireDelivery bool) ([]SentMessagePart, error) {
 	msg = bus.NormalizeOutboundMessage(msg)
 	channelName := outboundMessageChannel(msg)
 
@@ -2019,29 +2038,37 @@ func (m *Manager) SendMessage(ctx context.Context, msg bus.OutboundMessage) erro
 	m.mu.RUnlock()
 
 	if !exists {
-		return fmt.Errorf("channel %s not found", channelName)
+		return nil, fmt.Errorf("channel %s not found", channelName)
 	}
 	if !wExists || w == nil {
-		return fmt.Errorf("channel %s has no active worker", channelName)
+		return nil, fmt.Errorf("channel %s has no active worker", channelName)
 	}
 
 	maxLen := 0
 	if mlp, ok := w.ch.(MessageLengthProvider); ok {
 		maxLen = mlp.MaxMessageLength()
 	}
-	if chunks := splitOutboundMessageContent(msg, maxLen); len(chunks) > 1 {
-		for _, chunk := range chunks {
-			chunkMsg := msg
-			chunkMsg.Content = chunk
-			m.sendWithRetry(ctx, channelName, w, chunkMsg)
-		}
-	} else {
-		if len(chunks) == 1 {
-			msg.Content = chunks[0]
-		}
-		m.sendWithRetry(ctx, channelName, w, msg)
+	chunks := splitOutboundMessageContent(msg, maxLen)
+	if len(chunks) == 0 {
+		chunks = []string{msg.Content}
 	}
-	return nil
+	var sent []SentMessagePart
+	for _, chunk := range chunks {
+		chunkMsg := msg
+		chunkMsg.Content = chunk
+		deliveredIDs, delivered := m.sendWithRetry(ctx, channelName, w, chunkMsg)
+		if !requireDelivery {
+			continue
+		}
+		if !delivered {
+			if err := ctx.Err(); err != nil {
+				return sent, err
+			}
+			return sent, fmt.Errorf("channel %s: %w", channelName, ErrSendFailed)
+		}
+		sent = append(sent, SentMessagePart{Content: chunk, IDs: deliveredIDs})
+	}
+	return sent, nil
 }
 
 // SendMedia sends outbound media synchronously through the channel worker's

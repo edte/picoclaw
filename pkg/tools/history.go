@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -62,6 +63,10 @@ func (t *HistoryTool) Parameters() map[string]any {
 				"type":        "string",
 				"enum":        []string{"all", "voice", "web", "qq", "wake"},
 				"description": "Filter by channel source: all (default), voice (XiaoAI voice-*), web (Web UI), qq, or wake (cron/heartbeat proactive events).",
+			},
+			"who": map[string]any{
+				"type":        "string",
+				"description": "Only include messages from this sender name or ID (case-insensitive substring). Use 'assistant' for Alice's replies.",
 			},
 			"session_key": map[string]any{
 				"type":        "string",
@@ -160,6 +165,7 @@ func (t *HistoryTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 
 	query, _ := args["query"].(string)
 	query = strings.TrimSpace(query)
+	who := strings.ToLower(strings.TrimSpace(stringArg(args, "who")))
 	channelFilter, _ := args["channel"].(string)
 	channelFilter = strings.ToLower(strings.TrimSpace(channelFilter))
 	if channelFilter == "" {
@@ -200,6 +206,7 @@ func (t *HistoryTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 
 	logger.DebugCF("tools", "History query", map[string]any{
 		"query":         query,
+		"who":           who,
 		"channel":       channelFilter,
 		"session":       sessionFilter,
 		"include_tools": includeTools,
@@ -220,7 +227,7 @@ func (t *HistoryTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 			continue
 		}
 
-		fileEntries := scanSessionFile(sf, terms, fromTime, hasFrom, toTime, hasTo, includeTools)
+		fileEntries := scanSessionFile(sf, terms, who, fromTime, hasFrom, toTime, hasTo, includeTools)
 		entries = append(entries, fileEntries...)
 	}
 
@@ -535,6 +542,7 @@ func parseHistoryTimeBound(raw string, isEnd bool) (time.Time, bool, error) {
 func scanSessionFile(
 	sf historySessionFile,
 	terms []string,
+	who string,
 	fromTime time.Time,
 	hasFrom bool,
 	toTime time.Time,
@@ -559,8 +567,8 @@ func scanSessionFile(
 		}
 		lineNum++
 
-		var msg providers.Message
-		if err := json.Unmarshal(raw, &msg); err != nil {
+		msg, err := memory.DecodeTranscriptMessage(raw)
+		if err != nil {
 			continue
 		}
 
@@ -578,6 +586,19 @@ func scanSessionFile(
 		text, role, ok := renderHistoryMessage(msg, includeTools)
 		if !ok {
 			continue
+		}
+		var sender, senderID string
+		if msg.Chat != nil {
+			sender, senderID = msg.Chat.Sender, msg.Chat.SenderID
+		}
+		if who != "" && who != msg.Role &&
+			!strings.Contains(strings.ToLower(role), who) &&
+			!strings.Contains(strings.ToLower(sender), who) &&
+			!strings.Contains(strings.ToLower(senderID), who) {
+			continue
+		}
+		if sender != "" {
+			role = sender
 		}
 
 		score := 1.0

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -17,8 +18,9 @@ import (
 
 const (
 	// ToolBridgeURLEnv / ToolBridgeTokenEnv connect a shell's alice CLI to its agent.
-	ToolBridgeURLEnv   = "PICOCLAW_TOOL_URL"
-	ToolBridgeTokenEnv = "PICOCLAW_TOOL_TOKEN"
+	ToolBridgeURLEnv      = "PICOCLAW_TOOL_URL"
+	ToolBridgeTokenEnv    = "PICOCLAW_TOOL_TOKEN"
+	toolStreamErrorHeader = "X-Alice-Stream-Error"
 )
 
 // ToolBridge exposes the agent's built-in tools to commands started by shell.
@@ -65,8 +67,9 @@ func (b *ToolBridge) Bind(ctx context.Context) ([]string, func()) {
 }
 
 type bridgeCallRequest struct {
-	Name string         `json:"name"`
-	Args map[string]any `json:"args"`
+	Name   string         `json:"name"`
+	Args   map[string]any `json:"args"`
+	Stream bool           `json:"stream,omitempty"`
 }
 
 type bridgeCallResponse struct {
@@ -92,6 +95,10 @@ func (b *ToolBridge) handleCall(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	logger.DebugCF("tool_bridge", "Bridge tool call", map[string]any{"tool": req.Name, "args": req.Args})
+	if req.Stream {
+		b.handleEventsStream(w, ctx, req)
+		return
+	}
 	res := b.registry.ExecuteWithContext(ctx, req.Name, req.Args, ToolChannel(ctx), ToolChatID(ctx), nil)
 	out := bridgeCallResponse{OK: !res.IsError, Output: res.ContentForLLM()}
 	if out.Output == "" && res.Err != nil {
@@ -99,6 +106,41 @@ func (b *ToolBridge) handleCall(w http.ResponseWriter, r *http.Request) {
 	}
 	logger.DebugCF("tool_bridge", "Bridge tool result", map[string]any{"tool": req.Name, "ok": out.OK, "output": out.Output})
 	writeBridgeJSON(w, http.StatusOK, out)
+}
+
+func (b *ToolBridge) handleEventsStream(w http.ResponseWriter, ctx context.Context, req bridgeCallRequest) {
+	tool, _ := b.registry.Get(req.Name)
+	events, ok := tool.(*ChatEventsTool)
+	if !ok {
+		writeBridgeJSON(w, http.StatusNotFound, bridgeCallResponse{Output: "chat event streaming is unavailable"})
+		return
+	}
+	if err := validateToolArgs(events.Parameters(), req.Args); err != nil {
+		writeBridgeJSON(w, http.StatusBadRequest, bridgeCallResponse{Output: err.Error()})
+		return
+	}
+	controller := http.NewResponseController(w)
+	encoder := json.NewEncoder(w)
+	started := false
+	err := events.stream(ctx, req.Args, func() error {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.Header().Set("Trailer", toolStreamErrorHeader)
+		started = true
+		return controller.Flush()
+	}, func(row chatRow) error {
+		if err := encoder.Encode(row); err != nil {
+			return err
+		}
+		return controller.Flush()
+	})
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	if started {
+		w.Header().Set(toolStreamErrorHeader, err.Error())
+		return
+	}
+	writeBridgeJSON(w, http.StatusBadRequest, bridgeCallResponse{Output: err.Error()})
 }
 
 func (b *ToolBridge) handleList(w http.ResponseWriter, _ *http.Request) {

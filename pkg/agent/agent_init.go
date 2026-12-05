@@ -14,6 +14,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/channels/pico"
 	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
@@ -247,6 +248,9 @@ func registerSharedTools(
 				if !ok {
 					return fmt.Errorf("channel %s not found", channel)
 				}
+				if pc, ok := ch.(*pico.PicoChannel); ok {
+					return reactInPicoChat(ctx, agent, pc, chatID, messageID)
+				}
 				rc, ok := ch.(channels.ReactionCapable)
 				if !ok {
 					return fmt.Errorf("channel %s does not support reactions", channel)
@@ -425,6 +429,14 @@ func registerSharedTools(
 		if cfg.Tools.CodeMode.Enabled {
 			timeout := time.Duration(cfg.Tools.CodeMode.TimeoutSeconds) * time.Second
 			agent.Tools.Register(tools.NewRunCodeTool(agent.Tools, timeout))
+			agent.Tools.Register(tools.NewChatRowsTool(agent.Workspace))
+			agent.Tools.Register(tools.NewChatEventsTool(agent.Workspace))
+			agent.Tools.Register(tools.NewChatWakeTool(al.wakeCurrentChat))
+			if cfg.Tools.IsToolEnabled("message") {
+				agent.Tools.Register(tools.NewSayTool(func(ctx context.Context, text, replyTo string) ([]string, error) {
+					return al.sayInCurrentChat(ctx, agent, text, replyTo)
+				}))
+			}
 			agent.Tools.SetWireAllowlist([]string{tools.ShellToolName, tools.RunCodeToolName})
 			agent.ContextBuilder.WithCodeModeTools(agent.Tools)
 			logger.InfoCF("agent", "Code mode enabled", map[string]any{

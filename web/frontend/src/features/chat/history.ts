@@ -44,9 +44,11 @@ export async function loadSessionMessages(
 ): Promise<ChatMessage[]> {
   const detail = await getSessionHistory(sessionId)
   return detail.messages.map((message, index) => ({
-    id: `hist-${index}-${Date.now()}`,
+    id: message.message_id || `hist-${index}-${Date.now()}`,
     role: message.role,
     content: message.content,
+    reaction: message.reaction,
+    replyTo: message.reply_to,
     kind: message.role === "assistant" ? (message.kind ?? "normal") : undefined,
     modelName: message.model_name,
     toolCalls:

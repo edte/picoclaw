@@ -244,8 +244,8 @@ func TestHandleGetSession_JSONLStorage(t *testing.T) {
 
 	sessionKey := legacyPicoSessionPrefix + "detail-jsonl"
 	for _, msg := range []providers.Message{
-		{Role: "user", Content: "first"},
-		{Role: "assistant", Content: "second"},
+		{Role: "user", Content: "first", Chat: &providers.ChatMessage{ID: "user-1"}},
+		{Role: "assistant", Content: "second", Chat: &providers.ChatMessage{ID: "program-1", ReplyTo: "user-1"}},
 		{Role: "tool", Content: "ignored"},
 	} {
 		if err := store.AddFullMessage(nil, sessionKey, msg); err != nil {
@@ -254,6 +254,12 @@ func TestHandleGetSession_JSONLStorage(t *testing.T) {
 	}
 	if err := store.SetSummary(nil, sessionKey, "detail summary"); err != nil {
 		t.Fatalf("SetSummary() error = %v", err)
+	}
+	if err := store.SetChatReaction(sessionKey, "missing", "👍"); err == nil {
+		t.Fatal("expected a missing message to reject a reaction")
+	}
+	if err := store.SetChatReaction(sessionKey, "user-1", "👍"); err != nil {
+		t.Fatalf("SetChatReaction() error = %v", err)
 	}
 
 	h := NewHandler(configPath)
@@ -272,8 +278,11 @@ func TestHandleGetSession_JSONLStorage(t *testing.T) {
 		ID       string `json:"id"`
 		Summary  string `json:"summary"`
 		Messages []struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
+			Role      string `json:"role"`
+			Content   string `json:"content"`
+			MessageID string `json:"message_id"`
+			Reaction  string `json:"reaction"`
+			ReplyTo   string `json:"reply_to"`
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
@@ -293,6 +302,10 @@ func TestHandleGetSession_JSONLStorage(t *testing.T) {
 	}
 	if resp.Messages[1].Role != "assistant" || resp.Messages[1].Content != "second" {
 		t.Fatalf("second message = %#v, want assistant/second", resp.Messages[1])
+	}
+	if resp.Messages[0].MessageID != "user-1" || resp.Messages[0].Reaction != "👍" ||
+		resp.Messages[1].MessageID != "program-1" || resp.Messages[1].ReplyTo != "user-1" {
+		t.Fatalf("message IDs, reaction or reply not restored: %#v", resp.Messages)
 	}
 }
 

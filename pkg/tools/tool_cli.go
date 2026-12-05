@@ -136,15 +136,29 @@ func RunToolCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(2, err.Error())
 	}
-	body, err := json.Marshal(bridgeCallRequest{Name: name, Args: values})
+	stream := name == chatEventsToolName
+	body, err := json.Marshal(bridgeCallRequest{Name: name, Args: values, Stream: stream})
 	if err != nil {
 		return fail(2, err.Error())
+	}
+	if stream {
+		// The hosting shell job supplies the lifetime of a subscription.
+		client.Timeout = 0
 	}
 	resp, err := request(http.MethodPost, "/call", bytes.NewReader(body))
 	if err != nil {
 		return fail(1, err.Error())
 	}
 	defer resp.Body.Close()
+	if stream && resp.StatusCode == http.StatusOK && resp.Header.Get("Content-Type") == "application/x-ndjson" {
+		if _, err := io.Copy(stdout, resp.Body); err != nil {
+			return fail(1, err.Error())
+		}
+		if message := resp.Trailer.Get(toolStreamErrorHeader); message != "" {
+			return fail(1, message)
+		}
+		return 0
+	}
 	var out bridgeCallResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return fail(1, "bad response: "+err.Error())

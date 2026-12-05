@@ -44,6 +44,8 @@ export interface ChatMessage {
   role: "user" | "assistant"
   content: string
   timestamp: number | string
+  reaction?: string
+  replyTo?: string
   kind?: AssistantMessageKind
   modelName?: string
   attachments?: ChatAttachment[]

@@ -36,6 +36,10 @@ func (a *channelManagerAdapter) SendMessage(ctx context.Context, msg bus.Outboun
 	return a.inner.SendMessage(ctx, msg)
 }
 
+func (a *channelManagerAdapter) SendMessageWithIDs(ctx context.Context, msg bus.OutboundMessage) ([]channels.SentMessagePart, error) {
+	return a.inner.SendMessageWithIDs(ctx, msg)
+}
+
 func (a *channelManagerAdapter) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) error {
 	return a.inner.SendMedia(ctx, msg)
 }

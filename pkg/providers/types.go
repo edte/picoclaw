@@ -21,6 +21,7 @@ type (
 	ContentBlock           = protocoltypes.ContentBlock
 	CacheControl           = protocoltypes.CacheControl
 	Attachment             = protocoltypes.Attachment
+	ChatMessage            = protocoltypes.ChatMessage
 )
 
 type LLMProvider interface {

@@ -325,6 +325,9 @@ func (c *PicoChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]stri
 		PayloadKeyContent: content,
 		"message_id":      msgID,
 	}
+	if msg.ReplyToMessageID != "" {
+		payload["reply_to"] = msg.ReplyToMessageID
+	}
 	if modelName := strings.TrimSpace(msg.Context.Raw[PayloadKeyModelName]); modelName != "" {
 		payload[PayloadKeyModelName] = modelName
 	}
@@ -377,6 +380,13 @@ func (c *PicoChannel) DeleteMessage(ctx context.Context, chatID string, messageI
 		"message_id": messageID,
 	})
 	return c.broadcastToSession(chatID, outMsg)
+}
+
+func (c *PicoChannel) BroadcastMessageReaction(chatID, messageID, emoji string) error {
+	return c.broadcastToSession(chatID, newMessage(TypeMessageReaction, map[string]any{
+		"message_id": messageID,
+		"emoji":      emoji,
+	}))
 }
 
 func (c *PicoChannel) currentToolFeedbackMessage(chatID string) (string, bool) {
@@ -1258,7 +1268,7 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		ChatID:    chatID,
 		ChatType:  "direct",
 		SenderID:  senderID,
-		MessageID: msg.ID,
+		MessageID: userMsgID,
 		Raw:       metadata,
 	}
 

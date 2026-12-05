@@ -664,6 +664,10 @@ toolLoop:
 				// Use the original route so the completion queues behind an active turn
 				// in the same session and keeps the channel's reply context.
 				msg.Context = *cloneInboundContext(ts.opts.Dispatch.InboundContext)
+				if msg.Context.Raw == nil {
+					msg.Context.Raw = make(map[string]string)
+				}
+				msg.Context.Raw[chatWakeSourceKey] = tools.ShellToolName
 				msg.Content = "[System: async:shell] " + content
 			}
 			if err := al.bus.PublishInbound(pubCtx, msg); err != nil {

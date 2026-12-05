@@ -85,6 +85,15 @@ type Attachment struct {
 	ContentType string `json:"content_type,omitempty"`
 }
 
+// ChatMessage holds delivery metadata stored with the transcript.
+type ChatMessage struct {
+	ID       string `json:"id,omitempty"`
+	Sender   string `json:"sender,omitempty"`
+	SenderID string `json:"sender_id,omitempty"`
+	ReplyTo  string `json:"reply_to,omitempty"`
+	By       string `json:"by,omitempty"`
+}
+
 type Message struct {
 	Role             string         `json:"role"`
 	Content          string         `json:"content"`
@@ -96,6 +105,7 @@ type Message struct {
 	SystemParts      []ContentBlock `json:"system_parts,omitempty"` // structured system blocks for cache-aware adapters
 	ToolCalls        []ToolCall     `json:"tool_calls,omitempty"`
 	ToolCallID       string         `json:"tool_call_id,omitempty"`
+	Chat             *ChatMessage   `json:"-"`
 
 	// Prompt metadata is internal to the agent runtime. It records where a
 	// message or system part came from without changing provider/session JSON.

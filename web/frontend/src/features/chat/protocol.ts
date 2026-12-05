@@ -78,9 +78,13 @@ function parseContextUsage(
   return {
     used_tokens: used,
     total_tokens: total,
-    history_tokens: obj.history_tokens != null ? Number(obj.history_tokens) : undefined,
+    history_tokens:
+      obj.history_tokens != null ? Number(obj.history_tokens) : undefined,
     compress_at_tokens: Number(obj.compress_at_tokens) || 0,
-    summarize_at_tokens: obj.summarize_at_tokens != null ? Number(obj.summarize_at_tokens) : undefined,
+    summarize_at_tokens:
+      obj.summarize_at_tokens != null
+        ? Number(obj.summarize_at_tokens)
+        : undefined,
     used_percent: Number(obj.used_percent) || 0,
   }
 }
@@ -174,6 +178,8 @@ export function handlePicoMessage(
       const contextUsage = parseContextUsage(payload)
       const isPlaceholder = payload.placeholder === true
       const modelName = parseModelName(payload)
+      const replyTo =
+        typeof payload.reply_to === "string" ? payload.reply_to : undefined
       const timestamp =
         message.timestamp !== undefined &&
         Number.isFinite(Number(message.timestamp))
@@ -190,6 +196,7 @@ export function handlePicoMessage(
             kind,
             ...(modelName ? { modelName } : {}),
             ...(toolCalls ? { toolCalls } : {}),
+            replyTo,
             attachments,
             timestamp,
           },
@@ -204,11 +211,25 @@ export function handlePicoMessage(
       break
     }
 
+    case "message.reaction": {
+      const { message_id, emoji } = payload
+      if (typeof message_id === "string" && typeof emoji === "string") {
+        updateChatStore((prev) => ({
+          messages: prev.messages.map((msg) =>
+            msg.id === message_id ? { ...msg, reaction: emoji } : msg,
+          ),
+        }))
+      }
+      break
+    }
+
     case "message.update": {
       const messageId = payload.message_id as string
       const attachments = parseAttachments(payload)
       const contextUsage = parseContextUsage(payload)
       const modelName = parseModelName(payload)
+      const replyTo =
+        typeof payload.reply_to === "string" ? payload.reply_to : undefined
       const timestamp =
         message.timestamp !== undefined &&
         Number.isFinite(Number(message.timestamp))
@@ -235,6 +256,7 @@ export function handlePicoMessage(
               kind,
               toolCalls,
               ...(modelName ? { modelName } : {}),
+              ...(replyTo ? { replyTo } : {}),
               ...(attachments ? { attachments } : {}),
             }
           })
@@ -253,6 +275,7 @@ export function handlePicoMessage(
               content,
               kind,
               toolCalls,
+              replyTo,
               ...(modelName ? { modelName } : {}),
               ...(attachments ? { attachments } : {}),
               timestamp,

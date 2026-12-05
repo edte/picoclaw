@@ -41,14 +41,15 @@ const (
 // Scope is stored as raw JSON so pkg/memory can stay decoupled from the
 // higher-level session package while still preserving structured scope data.
 type SessionMeta struct {
-	Key       string          `json:"key"`
-	Summary   string          `json:"summary"`
-	Skip      int             `json:"skip"`
-	Count     int             `json:"count"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
-	Scope     json.RawMessage `json:"scope,omitempty"`
-	Aliases   []string        `json:"aliases,omitempty"`
+	Key       string            `json:"key"`
+	Summary   string            `json:"summary"`
+	Skip      int               `json:"skip"`
+	Count     int               `json:"count"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
+	Scope     json.RawMessage   `json:"scope,omitempty"`
+	Aliases   []string          `json:"aliases,omitempty"`
+	Reactions map[string]string `json:"reactions,omitempty"`
 }
 
 // JSONLStore implements Store using append-only JSONL files.
@@ -86,7 +87,26 @@ func (s *JSONLStore) sessionLock(key string) *sync.Mutex {
 }
 
 func (s *JSONLStore) jsonlPath(key string) string {
-	return filepath.Join(s.dir, sanitizeKey(key)+".jsonl")
+	return SessionTranscriptPath(s.dir, key)
+}
+
+// SessionTranscriptPath returns the file backing a canonical session.
+func SessionTranscriptPath(dir, key string) string {
+	return filepath.Join(dir, sanitizeKey(key)+".jsonl")
+}
+
+type transcriptMessage struct {
+	providers.Message
+	Chat *providers.ChatMessage `json:"chat,omitempty"`
+}
+
+// DecodeTranscriptMessage reads a stored message, including optional local
+// delivery metadata that is excluded when sending messages to providers.
+func DecodeTranscriptMessage(data []byte) (providers.Message, error) {
+	var record transcriptMessage
+	err := json.Unmarshal(data, &record)
+	record.Message.Chat = record.Chat
+	return record.Message, err
 }
 
 func (s *JSONLStore) metaPath(key string) string {
@@ -509,8 +529,8 @@ func readMessages(path string, skip int) ([]providers.Message, error) {
 		if lineNum <= skip {
 			continue
 		}
-		var msg providers.Message
-		if err := json.Unmarshal(line, &msg); err != nil {
+		msg, err := DecodeTranscriptMessage(line)
+		if err != nil {
 			// Corrupt line — likely a partial write from a crash.
 			// Log so operators know data was skipped, but don't
 			// fail the entire read; this is the standard JSONL
@@ -589,6 +609,43 @@ func (s *JSONLStore) AddFullMessage(
 	return s.addMsg(sessionKey, msg)
 }
 
+// SetChatReaction applies a reaction to a message in this session's transcript.
+func (s *JSONLStore) SetChatReaction(sessionKey, messageID, emoji string) error {
+	l := s.sessionLock(sessionKey)
+	l.Lock()
+	defer l.Unlock()
+
+	meta, err := s.readMeta(sessionKey)
+	if err != nil {
+		return err
+	}
+	if meta.Reactions[messageID] == emoji {
+		return nil
+	}
+	f, err := os.Open(s.jsonlPath(sessionKey))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
+	for scanner.Scan() {
+		msg, decodeErr := DecodeTranscriptMessage(scanner.Bytes())
+		if decodeErr == nil && msg.Chat != nil && msg.Chat.ID == messageID {
+			if meta.Reactions == nil {
+				meta.Reactions = make(map[string]string)
+			}
+			meta.Reactions[messageID] = emoji
+			return s.writeMeta(sessionKey, meta)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("message %q was not found in this chat", messageID)
+}
+
 // addMsg is the shared implementation for AddMessage and AddFullMessage.
 func (s *JSONLStore) addMsg(sessionKey string, msg providers.Message) error {
 	if messageutil.IsTransientAssistantThoughtMessage(msg) {
@@ -606,7 +663,7 @@ func (s *JSONLStore) addMsg(sessionKey string, msg providers.Message) error {
 	}
 
 	// Append the message as a single JSON line.
-	line, err := json.Marshal(msg)
+	line, err := json.Marshal(transcriptMessage{Message: msg, Chat: msg.Chat})
 	if err != nil {
 		return fmt.Errorf("memory: marshal message: %w", err)
 	}
@@ -841,7 +898,7 @@ func (s *JSONLStore) rewriteJSONL(
 
 	var buf bytes.Buffer
 	for i, msg := range msgs {
-		line, err := json.Marshal(msg)
+		line, err := json.Marshal(transcriptMessage{Message: msg, Chat: msg.Chat})
 		if err != nil {
 			return fmt.Errorf("memory: marshal message %d: %w", i, err)
 		}

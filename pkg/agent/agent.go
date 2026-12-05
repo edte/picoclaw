@@ -200,6 +200,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					Role:    "user",
 					Content: msg.Content,
 					Media:   append([]string(nil), msg.Media...),
+					Chat:    chatMessageMetadata(&msg.Context, msg.Sender.DisplayName),
 				}); err != nil {
 					logger.WarnCF("agent", "Failed to enqueue steering message",
 						map[string]any{

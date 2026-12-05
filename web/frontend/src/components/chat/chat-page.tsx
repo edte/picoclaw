@@ -377,8 +377,17 @@ export function ChatPage() {
               return null
             }
 
+            const quote = msg.replyTo
+              ? messages.find((candidate) => candidate.id === msg.replyTo)
+                  ?.content
+              : undefined
             return (
-              <div key={msg.id} className="flex w-full">
+              <div key={msg.id} className="flex w-full flex-col">
+                {quote && (
+                  <blockquote className="text-muted-foreground max-w-full truncate border-l-2 pl-2 text-sm">
+                    {quote}
+                  </blockquote>
+                )}
                 {msg.role === "assistant" ? (
                   <AssistantMessage
                     content={msg.content}
@@ -394,6 +403,15 @@ export function ChatPage() {
                     attachments={msg.attachments}
                     timestamp={msg.timestamp}
                   />
+                )}
+                {msg.reaction && (
+                  <span
+                    className={`bg-muted w-fit rounded-full px-2 py-0.5 text-sm ${
+                      msg.role === "user" ? "self-end" : "self-start"
+                    }`}
+                  >
+                    {msg.reaction}
+                  </span>
                 )}
               </div>
             )
