@@ -28,6 +28,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/state"
+	"github.com/sipeed/picoclaw/pkg/tools"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -37,6 +38,7 @@ type AgentLoop struct {
 	cfg      *config.Config
 	registry *AgentRegistry
 	state    *state.Manager
+	jobs     *tools.DurableShellJobs
 
 	// Runtime event system
 	runtimeEvents      runtimeevents.Bus
@@ -151,6 +153,12 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 	if err := al.ensureMCPInitialized(ctx); err != nil {
 		return err
 	}
+	if al.GetConfig().Tools.CodeMode.Enabled && al.jobs != nil {
+		if err := al.jobs.Serve(ctx); err != nil {
+			logger.ErrorCF("agent", "Durable shell job service could not start", map[string]any{"error": err.Error()})
+		}
+	}
+	go al.runChatMediaQueue(ctx)
 
 	idleTicker := time.NewTicker(100 * time.Millisecond)
 	defer idleTicker.Stop()

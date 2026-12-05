@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/agent/interfaces"
+	"github.com/sipeed/picoclaw/pkg/audio/asr"
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -428,14 +429,43 @@ func registerSharedTools(
 
 		if cfg.Tools.CodeMode.Enabled {
 			timeout := time.Duration(cfg.Tools.CodeMode.TimeoutSeconds) * time.Second
-			agent.Tools.Register(tools.NewRunCodeTool(agent.Tools, timeout))
+			runCode := tools.NewRunCodeTool(agent.Tools, timeout)
+			if tool, ok := agent.Tools.Get(tools.ShellToolName); ok {
+				shell := tool.(*tools.ShellTool)
+				runCode.WithShellRuntime(shell)
+				if al.jobs != nil {
+					shell.SetDurableJobs(al.jobs)
+					agent.Tools.Register(tools.NewUnitsTool(shell))
+					agent.Tools.Register(tools.NewAgentJobTool(shell))
+				}
+			}
+			agent.Tools.Register(runCode)
 			agent.Tools.Register(tools.NewChatRowsTool(agent.Workspace))
 			agent.Tools.Register(tools.NewChatEventsTool(agent.Workspace))
 			agent.Tools.Register(tools.NewChatFileTool(agent.Workspace))
+			agent.Tools.Register(tools.NewFindStickersTool(agent.Workspace))
+			agent.Tools.Register(tools.NewShowTool(agent.Tools))
+			agent.Tools.Register(tools.NewVideoTool(agent.Workspace, cfg.Agents.Defaults.RestrictToWorkspace, allowReadPaths,
+				func() asr.Transcriber { return al.transcriber }))
 			agent.Tools.Register(tools.NewChatWakeTool(al.wakeCurrentChat))
+			actions := tools.NewChatActions(agent.Workspace, func(ctx context.Context, action, id, text string) error {
+				return al.changeChatMessage(ctx, agent, action, id, text)
+			}, al.muteChatMember)
+			for _, tool := range actions.Tools() {
+				agent.Tools.Register(tool)
+			}
 			if cfg.Tools.IsToolEnabled("message") {
+				if cfg.Tools.Message.MediaEnabled {
+					for _, tool := range tools.NewChatSendMediaTools(agent.Tools, agent.Workspace, cfg.Agents.Defaults.RestrictToWorkspace, allowReadPaths) {
+						if _, exists := agent.Tools.Get(tool.Name()); !exists {
+							agent.Tools.Register(tool)
+						}
+					}
+				}
 				agent.Tools.Register(tools.NewSayTool(func(ctx context.Context, text, replyTo string) ([]string, error) {
 					return al.sayInCurrentChat(ctx, agent, text, replyTo)
+				}).WithMarkup(agent.Workspace, func(ctx context.Context, attachment providers.Attachment, replyTo string) ([]string, error) {
+					return al.sayChatAttachment(ctx, agent, attachment, replyTo)
 				}))
 			}
 			agent.Tools.SetWireAllowlist([]string{tools.ShellToolName, tools.RunCodeToolName})

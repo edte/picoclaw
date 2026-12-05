@@ -451,6 +451,8 @@ type AgentDefaults struct {
 
 const DefaultMaxMediaSize = 20 * 1024 * 1024 // 20 MB
 
+const MaxQQMultipartMediaSize = 200 * 1024 * 1024
+
 func (d *AgentDefaults) GetMaxMediaSize() int {
 	if d.MaxMediaSize > 0 {
 		return d.MaxMediaSize

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -9,6 +10,22 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
+
+func (al *AgentLoop) sayChatAttachment(ctx context.Context, agent *AgentInstance, attachment providers.Attachment, replyTo string) ([]string, error) {
+	channel, chatID := tools.ToolChannel(ctx), tools.ToolChatID(ctx)
+	if al.channelManager == nil || al.mediaStore == nil || channel == "" || chatID == "" {
+		return nil, fmt.Errorf("chat attachment delivery is unavailable")
+	}
+	if _, err := al.mediaStore.Resolve(attachment.Ref); err != nil {
+		return nil, err
+	}
+	agentID, sessionKey, scope := outboundTurnMetadata(tools.ToolAgentID(ctx), tools.ToolSessionKey(ctx), tools.ToolSessionScope(ctx))
+	return al.deliverChatAttachments(ctx, agent, bus.OutboundMediaMessage{
+		Channel: channel, ChatID: chatID, Context: bus.NewOutboundContext(channel, chatID, replyTo),
+		AgentID: agentID, SessionKey: sessionKey, Scope: scope,
+		Parts: []bus.MediaPart{{Type: "image", Ref: attachment.Ref, Filename: attachment.Filename, ContentType: attachment.ContentType}},
+	}, "")
+}
 
 func chatAttachmentMetadata(store media.MediaStore, refs []string) []providers.Attachment {
 	var attachments []providers.Attachment
@@ -43,18 +60,31 @@ func (al *AgentLoop) sendChatAttachments(
 	msg bus.OutboundMediaMessage,
 	content string,
 ) error {
+	if err := al.queueLargeQQAttachment(ctx, msg, content); err != nil {
+		return err
+	}
+	_, err := al.deliverChatAttachments(ctx, agent, msg, content)
+	return err
+}
+
+func (al *AgentLoop) deliverChatAttachments(
+	ctx context.Context,
+	agent *AgentInstance,
+	msg bus.OutboundMediaMessage,
+	content string,
+) ([]string, error) {
 	sender, ok := al.channelManager.(interface {
 		SendMediaWithIDs(context.Context, bus.OutboundMediaMessage) ([]string, error)
 	})
 	if !ok {
-		return al.channelManager.SendMedia(ctx, msg)
+		return nil, al.channelManager.SendMedia(ctx, msg)
 	}
 	ids, err := sender.SendMediaWithIDs(ctx, msg)
 	if err != nil {
-		return err
+		return ids, err
 	}
 	if msg.SessionKey == "" || msg.Channel != tools.ToolChannel(ctx) || msg.ChatID != tools.ToolChatID(ctx) {
-		return nil
+		return ids, nil
 	}
 	chat := &providers.ChatMessage{By: "program", ReplyTo: msg.Context.ReplyToMessageID}
 	if len(ids) == 1 {
@@ -69,5 +99,5 @@ func (al *AgentLoop) sendChatAttachments(
 	agent.Sessions.AddFullMessage(msg.SessionKey, providers.Message{
 		Role: "assistant", Content: content, Chat: chat, Attachments: attachments,
 	})
-	return nil
+	return ids, nil
 }

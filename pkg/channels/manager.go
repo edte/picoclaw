@@ -1789,7 +1789,7 @@ func (m *Manager) sendMediaWithRetry(
 		"retries": maxRetries,
 	})
 	m.publishOutboundMediaFailed(name, msg, lastErr)
-	return nil, lastErr
+	return msgIDs, lastErr
 }
 
 // runTTLJanitor periodically scans the typingStops, placeholders, and stream

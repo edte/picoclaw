@@ -40,6 +40,8 @@ type chatRow struct {
 	SenderID    string              `json:"sender_id,omitempty"`
 	MessageID   string              `json:"message_id,omitempty"`
 	ReplyTo     string              `json:"reply_to,omitempty"`
+	Operation   string              `json:"operation,omitempty"`
+	QuoteID     string              `json:"quote_id,omitempty"`
 	Attachments []chatRowAttachment `json:"attachments,omitempty"`
 }
 
@@ -105,12 +107,14 @@ func (t *chatTranscript) scan(ctx context.Context, after int, visit func(chatRow
 			msg.Content == "Requested output delivered via tool attachment." {
 			continue
 		}
-		if strings.TrimSpace(msg.Content) == "" && len(msg.Media) == 0 && len(msg.Attachments) == 0 {
+		if strings.TrimSpace(msg.Content) == "" && len(msg.Media) == 0 && len(msg.Attachments) == 0 &&
+			(msg.Chat == nil || msg.Chat.Operation == "") {
 			continue
 		}
 		row := chatRow{ID: t.line, At: msg.CreatedAt, Role: msg.Role, Text: msg.Content, By: msg.Role}
 		if msg.Chat != nil {
 			row.MessageID, row.ReplyTo = msg.Chat.ID, msg.Chat.ReplyTo
+			row.Operation, row.QuoteID = msg.Chat.Operation, msg.Chat.QuoteID
 			row.Sender, row.SenderID = msg.Chat.Sender, msg.Chat.SenderID
 			if msg.Chat.By != "" {
 				row.By = msg.Chat.By
@@ -148,6 +152,30 @@ func (t *chatTranscript) scan(ctx context.Context, after int, visit func(chatRow
 		}
 	}
 	return scanner.Err()
+}
+
+func findChatRow(ctx context.Context, dir string, id int) (chatRow, error) {
+	if id < 1 {
+		return chatRow{}, errors.New("a positive chat row ID is required")
+	}
+	transcript, err := currentChatTranscript(ctx, dir)
+	if err != nil {
+		return chatRow{}, err
+	}
+	var match chatRow
+	err = transcript.scan(ctx, id-1, func(row chatRow) error {
+		if row.ID == id && row.Operation == "" {
+			match = row
+		}
+		return io.EOF
+	})
+	if err != nil && !errors.Is(err, io.EOF) {
+		return chatRow{}, err
+	}
+	if match.ID == 0 {
+		return chatRow{}, fmt.Errorf("row %d was not found in the current chat", id)
+	}
+	return match, nil
 }
 
 type ChatRowsTool struct{ dir string }

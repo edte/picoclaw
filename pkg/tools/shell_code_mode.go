@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/isolation"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
@@ -37,7 +39,10 @@ type ShellTool struct {
 	exec    *ExecTool
 	timeout time.Duration
 	bridge  *ToolBridge
+	durable *DurableShellJobs
 }
+
+func (t *ShellTool) SetDurableJobs(jobs *DurableShellJobs) { t.durable = jobs }
 
 func NewShellTool(execTool *ExecTool, bridge *ToolBridge) *ShellTool {
 	timeout := execTool.timeout
@@ -114,26 +119,46 @@ func (t *ShellTool) ExecuteAsync(ctx context.Context, args map[string]any, cb As
 		timeout := clampTimeout(args["timeout_ms"], t.timeout, maxShellTimeout)
 		started := time.Now()
 		var out shellOutput
-		code, err := t.run(ctx, command, cwd, timeout, &out)
+		var mu sync.Mutex
+		var media []string
+		code, err := t.runCommand(ctx, command, cwd, timeout, &out, func(res *ToolResult) {
+			mu.Lock()
+			media = append(media, res.Media...)
+			mu.Unlock()
+		})
 		logger.DebugCF("tool", "Shell command finished", map[string]any{
 			"command":     command,
 			"exit":        code,
 			"duration_ms": time.Since(started).Milliseconds(),
 		})
-		return shellResult(out.String(), code, err, timeout)
+		res := shellResult(out.String(), code, err, timeout)
+		mu.Lock()
+		res.Media = append(res.Media, media...)
+		mu.Unlock()
+		return res
 	}
 
+	timeout := clampTimeout(args["timeout_ms"], defaultShellBgTimeout, maxShellBgTimeout)
+	if origin, ok := ctx.Value(jobOriginKey{}).(bus.InboundContext); ok && t.durable != nil && t.durable.active.Load() &&
+		origin.Channel != "" && ToolSessionKey(ctx) != "" {
+		return t.durable.start(ctx, t, origin, command, cwd, timeout)
+	}
 	if cb == nil {
 		return ErrorResult("shell: background requires a completion handler")
 	}
-	timeout := clampTimeout(args["timeout_ms"], defaultShellBgTimeout, maxShellBgTimeout)
 	return t.startJob(ctx, command, cwd, timeout, cb)
 }
 
 func (t *ShellTool) run(ctx context.Context, command, cwd string, timeout time.Duration, output io.Writer) (int, error) {
+	return t.runCommand(ctx, command, cwd, timeout, output, nil)
+}
+
+func (t *ShellTool) runCommand(ctx context.Context, command, cwd string, timeout time.Duration, output io.Writer,
+	observe func(*ToolResult),
+) (int, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	env, release := t.bridge.Bind(cmdCtx)
+	env, release := t.bridge.bind(cmdCtx, observe)
 	defer release()
 	var cliDir string
 	if len(env) > 0 {

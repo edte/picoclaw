@@ -2,6 +2,7 @@ package integrationtools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"os"
@@ -17,6 +18,8 @@ import (
 	"github.com/sipeed/picoclaw/pkg/media"
 	fstools "github.com/sipeed/picoclaw/pkg/tools/fs"
 )
+
+var ErrMediaQueued = errors.New("attachment delivery queued")
 
 type SendCallbackWithContext func(
 	ctx context.Context,
@@ -218,7 +221,9 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		return &ToolResult{ForLLM: err.Error(), IsError: true, Err: err}
 	}
 
-	if err := t.sendCallback(ctx, channel, chatID, content, replyToMessageID, parts); err != nil {
+	if err := t.sendCallback(ctx, channel, chatID, content, replyToMessageID, parts); errors.Is(err, ErrMediaQueued) {
+		return &ToolResult{ForLLM: fmt.Sprintf("Queued %d attachment(s) to %s:%s. Delivery runs in the background.", len(parts), channel, chatID), Silent: true}
+	} else if err != nil {
 		t.discardChatFiles(parts)
 		return &ToolResult{
 			ForLLM:  fmt.Sprintf("sending message: %v", err),
@@ -297,6 +302,10 @@ func (t *MessageTool) buildMediaParts(
 			t.discardChatFiles(parts)
 		}
 	}()
+	maxSize := t.maxFileSize
+	if channel == "qq" {
+		maxSize = config.MaxQQMultipartMediaSize
+	}
 	for i, item := range mediaArgs {
 		resolved, err := fstools.ValidatePathWithAllowPaths(item.Path, t.workspace, t.restrict, t.allowPaths)
 		if err != nil {
@@ -312,8 +321,8 @@ func (t *MessageTool) buildMediaParts(
 		if !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("media[%d] path must be a regular file", i)
 		}
-		if t.maxFileSize > 0 && info.Size() > int64(t.maxFileSize) {
-			return nil, fmt.Errorf("media[%d] file too large: %d bytes (max %d bytes)", i, info.Size(), t.maxFileSize)
+		if maxSize > 0 && info.Size() > int64(maxSize) {
+			return nil, fmt.Errorf("media[%d] file too large: %d bytes (max %d bytes)", i, info.Size(), maxSize)
 		}
 
 		filename := item.Filename
@@ -336,7 +345,7 @@ func (t *MessageTool) buildMediaParts(
 				return nil, fmt.Errorf("open media[%d]: %w", i, openErr)
 			}
 			var saved media.MediaMeta
-			ref, saved, err = store.SaveChatFile(file, filename, int64(t.maxFileSize))
+			ref, saved, err = store.SaveChatFile(file, filename, int64(maxSize))
 			_ = file.Close()
 			if err == nil {
 				filename = saved.Filename

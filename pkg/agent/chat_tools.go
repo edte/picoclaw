@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -16,6 +18,20 @@ import (
 
 const chatWakeSourceKey = "alice_wake_source"
 
+func (al *AgentLoop) notifyShellJob(ctx context.Context, origin bus.InboundContext, sessionKey, text string) error {
+	if constants.IsInternalChannel(origin.Channel) {
+		return nil
+	}
+	if origin.Raw == nil {
+		origin.Raw = make(map[string]string)
+	}
+	origin.Raw[chatWakeSourceKey] = tools.ShellToolName
+	return al.bus.PublishInbound(ctx, bus.InboundMessage{
+		Context: origin, SessionKey: sessionKey,
+		Content: "[System: async:shell] " + al.GetConfig().FilterSensitiveData(text),
+	})
+}
+
 func chatMessageMetadata(inbound *bus.InboundContext, displayName string) *providers.ChatMessage {
 	if inbound == nil {
 		return nil
@@ -28,7 +44,55 @@ func chatMessageMetadata(inbound *bus.InboundContext, displayName string) *provi
 	}
 	return &providers.ChatMessage{
 		ID: inbound.MessageID, Sender: displayName, SenderID: inbound.SenderID, ReplyTo: inbound.ReplyToMessageID,
+		QuoteID: inbound.ReplyHandles["qq_message_ref"],
 	}
+}
+
+func (al *AgentLoop) changeChatMessage(ctx context.Context, agent *AgentInstance, action, id, text string) error {
+	channel, chatID, sessionKey := tools.ToolChannel(ctx), tools.ToolChatID(ctx), tools.ToolSessionKey(ctx)
+	if al.channelManager == nil || sessionKey == "" {
+		return fmt.Errorf("chat is unavailable")
+	}
+	ch, ok := al.channelManager.GetChannel(channel)
+	if !ok {
+		return fmt.Errorf("channel %s is unavailable", channel)
+	}
+	var err error
+	if action == "recall_message" {
+		deleter, ok := ch.(channels.MessageDeleter)
+		if !ok {
+			return fmt.Errorf("channel %s does not support recalling messages", channel)
+		}
+		err = deleter.DeleteMessage(ctx, chatID, id)
+	} else {
+		editor, ok := ch.(channels.MessageEditor)
+		if !ok {
+			return fmt.Errorf("channel %s does not support editing messages", channel)
+		}
+		err = editor.EditMessage(ctx, chatID, id, text)
+	}
+	if err != nil && !(channel == "pico" && errors.Is(err, channels.ErrSendFailed)) {
+		return err
+	}
+	agent.Sessions.AddFullMessage(sessionKey, providers.Message{
+		Role: "assistant", Content: text,
+		Chat: &providers.ChatMessage{ID: id, By: "program", Operation: action},
+	})
+	return nil
+}
+
+func (al *AgentLoop) muteChatMember(ctx context.Context, member string, seconds int) (*time.Time, error) {
+	if al.channelManager == nil || tools.ToolChannel(ctx) != "qq" {
+		return nil, fmt.Errorf("muting is supported in QQ groups")
+	}
+	ch, _ := al.channelManager.GetChannel("qq")
+	mute, ok := ch.(interface {
+		MuteMember(context.Context, string, string, int) (*time.Time, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("QQ moderation is unavailable")
+	}
+	return mute.MuteMember(ctx, tools.ToolChatID(ctx), member, seconds)
 }
 
 func (al *AgentLoop) wakeCurrentChat(ctx context.Context, text string) error {

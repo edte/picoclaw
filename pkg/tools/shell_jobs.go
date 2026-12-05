@@ -246,11 +246,21 @@ func (t *ShellJobsTool) Execute(ctx context.Context, args map[string]any) *ToolR
 	action, _ := args["action"].(string)
 	scope := t.shell.jobScope(ctx)
 	if action == "list" {
-		return shellJobsResult(listShellJobs(scope))
+		infos := listShellJobs(scope)
+		if t.shell.durable != nil {
+			infos = append(infos, t.shell.durable.list(scope)...)
+			slices.SortFunc(infos, func(a, b shellJobInfo) int { return b.StartedAt.Compare(a.StartedAt) })
+		}
+		return shellJobsResult(infos)
 	}
 	jobID, _ := args["job_id"].(string)
 	if strings.TrimSpace(jobID) == "" {
 		return ErrorResult("shell_jobs: job_id is required")
+	}
+	if t.shell.durable != nil {
+		if result := t.shell.durable.inspect(ctx, scope, action, jobID); result != nil {
+			return result
+		}
 	}
 	backgroundShellJobs.Lock()
 	job := backgroundShellJobs.entries[jobID]

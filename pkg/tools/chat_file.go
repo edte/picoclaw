@@ -3,8 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -49,21 +47,15 @@ func (t *ChatFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	if t.store == nil {
 		return ErrorResult("attachment storage is unavailable")
 	}
-	transcript, err := currentChatTranscript(ctx, t.dir)
+	rowMatch, err := findChatRow(ctx, t.dir, rowID)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
-	var match chatRowAttachment
-	err = transcript.scan(ctx, rowID-1, func(row chatRow) error {
-		if row.ID == rowID && ordinal < len(row.Attachments) && row.Attachments[ordinal].Handle == handle {
-			match = row.Attachments[ordinal]
-		}
-		return io.EOF
-	})
-	if err != nil && !errors.Is(err, io.EOF) {
-		return ErrorResult(err.Error())
+	if ordinal >= len(rowMatch.Attachments) {
+		return ErrorResult("attachment was not found in this chat")
 	}
-	if match.Ref == "" {
+	match := rowMatch.Attachments[ordinal]
+	if match.Ref == "" || (match.Handle != handle && !(match.Type == "image" && strings.HasPrefix(handle, "sticker#"))) {
 		return ErrorResult("attachment was not found in this chat")
 	}
 	path, meta, err := t.store.ResolveWithMeta(match.Ref)

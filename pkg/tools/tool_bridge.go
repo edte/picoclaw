@@ -37,6 +37,10 @@ func NewToolBridge(registry *ToolRegistry) *ToolBridge {
 // Bind starts a loopback endpoint for one command. Requests inherit the
 // command's context, including its originating chat and session.
 func (b *ToolBridge) Bind(ctx context.Context) ([]string, func()) {
+	return b.bind(ctx, nil)
+}
+
+func (b *ToolBridge) bind(ctx context.Context, observe func(*ToolResult)) ([]string, func()) {
 	if b == nil {
 		return nil, func() {}
 	}
@@ -48,7 +52,7 @@ func (b *ToolBridge) Bind(ctx context.Context) ([]string, func()) {
 	base := "http://" + ln.Addr().String()
 	token := rand.Text()
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /call", b.handleCall)
+	mux.HandleFunc("POST /call", func(w http.ResponseWriter, r *http.Request) { b.handleCall(w, r, observe) })
 	mux.HandleFunc("GET /tools", b.handleList)
 	mux.HandleFunc("GET /tools/{name}", b.handleDescribe)
 	srv := &http.Server{
@@ -77,9 +81,9 @@ type bridgeCallResponse struct {
 	Output string `json:"output"`
 }
 
-func (b *ToolBridge) handleCall(w http.ResponseWriter, r *http.Request) {
+func (b *ToolBridge) handleCall(w http.ResponseWriter, r *http.Request, observe func(*ToolResult)) {
 	var req bridgeCallRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6<<20)).Decode(&req); err != nil {
 		writeBridgeJSON(w, http.StatusBadRequest, bridgeCallResponse{Output: "bad request: " + err.Error()})
 		return
 	}
@@ -100,6 +104,9 @@ func (b *ToolBridge) handleCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res := b.registry.ExecuteWithContext(ctx, req.Name, req.Args, ToolChannel(ctx), ToolChatID(ctx), nil)
+	if observe != nil {
+		observe(res)
+	}
 	out := bridgeCallResponse{OK: !res.IsError, Output: res.ContentForLLM()}
 	if out.Output == "" && res.Err != nil {
 		out.Output = res.Err.Error()

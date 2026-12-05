@@ -3,8 +3,10 @@ package tools
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -84,15 +86,7 @@ func RunToolCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	client := &http.Client{Timeout: 10 * time.Minute, Transport: &http.Transport{Proxy: nil}}
 	defer client.CloseIdleConnections()
 	request := func(method, path string, body io.Reader) (*http.Response, error) {
-		req, err := http.NewRequest(method, base+path, body)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		return client.Do(req)
+		return requestToolBridge(client, method, base, path, token, body)
 	}
 
 	name := ""
@@ -118,9 +112,23 @@ func RunToolCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	rest := args[1:]
+	if name == "agent" {
+		name = "agent_job"
+	}
 	var values map[string]any
 	var err error
-	if name == "jobs" {
+	if name == "units" {
+		if len(rest) == 1 && (rest[0] == "--help" || rest[0] == "-h") {
+			fmt.Fprintln(stdout, "alice units [list|apply]\nSee alice help units for the definition format.")
+			return 0
+		}
+		name, values = "units_apply", map[string]any{"action": "list"}
+		if len(rest) == 1 && (rest[0] == "apply" || rest[0] == "list") {
+			values["action"] = rest[0]
+		} else if len(rest) > 0 {
+			return fail(2, "usage: alice units [list|apply]")
+		}
+	} else if name == "jobs" {
 		if len(rest) == 1 && (rest[0] == "--help" || rest[0] == "-h") {
 			fmt.Fprint(stdout, jobsCLIUsage)
 			return 0
@@ -184,6 +192,41 @@ func RunToolCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, strings.TrimSuffix(out.Output, "\n"))
 	return 0
+}
+
+func requestToolBridge(client *http.Client, method, base, path, token string, body io.Reader) (*http.Response, error) {
+	file, durable := strings.CutPrefix(base, "file:")
+	until := time.Now().Add(8 * time.Second)
+	for {
+		endpoint := base
+		if durable {
+			data, err := os.ReadFile(file)
+			if errors.Is(err, os.ErrNotExist) && time.Now().Before(until) {
+				time.Sleep(150 * time.Millisecond)
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("gateway tool bridge is unavailable: %w", err)
+			}
+			endpoint = strings.TrimSpace(string(data))
+		}
+		req, err := http.NewRequest(method, endpoint+path, body)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		response, err := client.Do(req)
+		var dial *net.OpError
+		if !durable || !errors.As(err, &dial) || dial.Op != "dial" || !time.Now().Before(until) {
+			return response, err
+		}
+		// A failed dial did not reach the tool. Re-read the gateway's new
+		// endpoint before attempting to send it again, even for a mutation.
+		time.Sleep(150 * time.Millisecond)
+	}
 }
 
 func toolCLIError(resp *http.Response) string {

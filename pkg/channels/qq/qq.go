@@ -214,6 +214,9 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		Content: msg.Content,
 		MsgType: dto.TextMsg,
 	}
+	if msg.ReplyToMessageID != "" {
+		msgToCreate.MessageReference = &dto.MessageReference{MessageID: msg.ReplyToMessageID}
+	}
 
 	// Use Markdown message type if enabled in config.
 	if c.config.SendMarkdown {
@@ -223,6 +226,8 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		}
 		// Clear plain content to avoid sending duplicate text.
 		msgToCreate.Content = ""
+	} else if chatKind == "group" {
+		msgToCreate.Content = qqMarkdownMention.ReplaceAllString(msgToCreate.Content, "<@$1>")
 	}
 
 	c.applyPassiveReplyMetadata(msg.ChatID, msgToCreate)
@@ -344,9 +349,12 @@ func (c *QQChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage)
 				"error":   err.Error(),
 			})
 			if errors.Is(err, channels.ErrSendFailed) {
-				return nil, err
+				return messageIDs, err
 			}
-			return nil, fmt.Errorf("qq send media: %w", channels.ErrTemporary)
+			if len(messageIDs) != 0 {
+				return messageIDs, fmt.Errorf("qq media partially sent: %v: %w", err, channels.ErrSendFailed)
+			}
+			return nil, fmt.Errorf("qq upload media: %v: %w", err, channels.ErrTemporary)
 		}
 
 		sentMsg, err := c.sendUploadedMedia(ctx, chatKind, msg.ChatID, part, fileInfo)
@@ -356,7 +364,8 @@ func (c *QQChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage)
 				"chat_id": msg.ChatID,
 				"error":   err.Error(),
 			})
-			return nil, fmt.Errorf("qq send media: %w", channels.ErrTemporary)
+			// A request may have reached QQ before its response expired.
+			return messageIDs, fmt.Errorf("qq media delivery did not confirm: %v: %w", err, channels.ErrSendFailed)
 		}
 		if sentMsg != nil && sentMsg.ID != "" {
 			messageIDs = append(messageIDs, sentMsg.ID)
@@ -372,6 +381,7 @@ type qqMediaUpload struct {
 	FileData   string `json:"file_data,omitempty"`
 	FileName   string `json:"file_name,omitempty"`
 	SrvSendMsg bool   `json:"srv_send_msg,omitempty"`
+	localPath  string
 }
 
 func (c *QQChannel) uploadMedia(
@@ -384,7 +394,13 @@ func (c *QQChannel) uploadMedia(
 		return nil, err
 	}
 
-	body, err := c.api.Transport(ctx, http.MethodPost, c.mediaUploadURL(chatKind, chatID), payload)
+	endpoint := c.mediaUploadURL(chatKind, chatID)
+	var body []byte
+	if payload.localPath != "" {
+		body, err = c.uploadMediaParts(ctx, endpoint, payload, qqPartsClient)
+	} else {
+		body, err = c.api.Transport(ctx, http.MethodPost, endpoint, payload)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -436,20 +452,20 @@ func (c *QQChannel) buildMediaUpload(part bus.MediaPart) (*qqMediaUpload, error)
 	payload.FileType = qqFileType(c.outboundMediaType(part, resolved))
 	payload.FileName = qqUploadFilename(part, resolved, payload.FileType)
 
-	if limitBytes := c.maxBase64FileSizeBytes(); limitBytes > 0 {
-		info, statErr := os.Stat(resolved)
-		if statErr != nil {
-			return nil, fmt.Errorf("qq stat local media %q: %v: %w", resolved, statErr, channels.ErrSendFailed)
-		}
-		if info.Size() > limitBytes {
-			return nil, fmt.Errorf(
-				"qq local media %q exceeds max_base64_file_size_mib (%d > %d bytes): %w",
-				resolved,
-				info.Size(),
-				limitBytes,
-				channels.ErrSendFailed,
-			)
-		}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("qq local media %q is not a readable regular file: %w", resolved, channels.ErrSendFailed)
+	}
+	if info.Size() > qqMaxUploadSize {
+		return nil, fmt.Errorf("qq local media exceeds %d MiB: %w", qqMaxUploadSize/bytesPerMiB, channels.ErrSendFailed)
+	}
+	if info.Size() > qqMultipartThreshold {
+		payload.localPath = resolved
+		return payload, nil
+	}
+	if limitBytes := c.maxBase64FileSizeBytes(); limitBytes > 0 && info.Size() > limitBytes {
+		return nil, fmt.Errorf("qq local media %q exceeds max_base64_file_size_mib (%d > %d bytes): %w",
+			resolved, info.Size(), limitBytes, channels.ErrSendFailed)
 	}
 
 	data, err := os.ReadFile(resolved)
@@ -569,11 +585,15 @@ func (c *QQChannel) applyPassiveReplyMetadata(chatID string, msg *dto.MessageToC
 }
 
 func (c *QQChannel) mediaUploadURL(chatKind, chatID string) string {
+	return c.chatEndpoint(chatKind, chatID) + "/files"
+}
+
+func (c *QQChannel) chatEndpoint(chatKind, chatID string) string {
 	base := constant.APIDomain
 	if chatKind == "group" {
-		return fmt.Sprintf("%s/v2/groups/%s/files", base, chatID)
+		return fmt.Sprintf("%s/v2/groups/%s", base, url.PathEscape(chatID))
 	}
-	return fmt.Sprintf("%s/v2/users/%s/files", base, chatID)
+	return fmt.Sprintf("%s/v2/users/%s", base, url.PathEscape(chatID))
 }
 
 func qqFileType(partType string) uint64 {
@@ -660,13 +680,14 @@ func (c *QQChannel) handleC2CMessage() event.C2CMessageEventHandler {
 			"account_id": senderID,
 		}
 		inboundCtx := bus.InboundContext{
-			Channel:   c.Name(),
-			Account:   c.accountID(),
-			ChatID:    senderID,
-			ChatType:  "direct",
-			SenderID:  senderID,
-			MessageID: data.ID,
-			Raw:       metadata,
+			Channel:      c.Name(),
+			Account:      c.accountID(),
+			ChatID:       senderID,
+			ChatType:     "direct",
+			SenderID:     senderID,
+			MessageID:    data.ID,
+			Raw:          metadata,
+			ReplyHandles: qqReplyHandles(event),
 		}
 
 		c.HandleInboundContext(c.ctx, senderID, content, mediaPaths, inboundCtx, sender)
@@ -738,14 +759,15 @@ func (c *QQChannel) handleGroupATMessage() event.GroupATMessageEventHandler {
 			"group_id":   data.GroupID,
 		}
 		inboundCtx := bus.InboundContext{
-			Channel:   c.Name(),
-			Account:   c.accountID(),
-			ChatID:    data.GroupID,
-			ChatType:  "group",
-			SenderID:  senderID,
-			MessageID: data.ID,
-			Mentioned: true,
-			Raw:       metadata,
+			Channel:      c.Name(),
+			Account:      c.accountID(),
+			ChatID:       data.GroupID,
+			ChatType:     "group",
+			SenderID:     senderID,
+			MessageID:    data.ID,
+			ReplyHandles: qqReplyHandles(event),
+			Mentioned:    true,
+			Raw:          metadata,
 		}
 
 		c.HandleInboundContext(c.ctx, data.GroupID, content, mediaPaths, inboundCtx, sender)

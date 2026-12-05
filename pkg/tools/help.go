@@ -23,6 +23,15 @@ func NewHelpTool(workspace string) *HelpTool {
 	}
 
 	manuals := map[string]string{
+		"units": "在工作区 `.alice/units/` 下为每个常驻任务写一个 `<name>.json`。\n" +
+			"服务示例 `{" + `"type":"service","command":"sh monitor.sh"` + "}`。退出后会自动重启。\n" +
+			"定时示例 `{" + `"type":"timer","interval_seconds":300,"command":"sh update.sh"` + "}`。\n" +
+			"文件变化示例 `{" + `"type":"path","watch":"inbox.json","command":"sh process.sh"` + "}`。\n" +
+			"三种任务均支持 `workdir`。改完运行 `alice units apply`，查看用 `alice units`，日志用 `alice jobs tail JOB_ID`。删掉定义并再次应用可停止对应任务。脚本可以自己用 `alice say` 发消息或 `alice wake` 唤醒爱丽丝。",
+		"agent": "用 `alice agent --name review-api --task '检查 API 的改动并给出结论' --workdir ./project` 创建后台代理。\n" +
+			"同一个聊天、目录和名字会接着上次的会话。用 `alice jobs` 看进度、日志和停止，结束会自动通知当前聊天。可指定 `--model`。",
+		"browser": "用 `run_code` 的 `runtime: node` 调用浏览器。先执行 `const page = await alice.page()`，再 `await page.goto(url)`，用 `await alice.snapshot(page)` 看页面结构。\n" +
+			"可使用 Playwright 的 `page.locator`、`click`、`fill`、`evaluate`。要看截图，调用 `await tools.show(await page.screenshot())`。用 `await alice.browser()` 可以管理标签页。",
 		"self_ops": fmt.Sprintf(`# 自管理与路由器运维手册
 
 ## 可自主查看与修改的配置路径
@@ -90,7 +99,7 @@ func (t *HelpTool) Name() string {
 }
 
 func (t *HelpTool) Description() string {
-	return "Read on-demand operational manuals for seldom-used tasks (self_ops: router config & logs, mijia: smart-home details, cron: scheduling rules, memory: long-term memory & cross-session history policy). Call with topic='list' to list available manuals."
+	return "Read an on-demand manual: units, agent, browser, self_ops, mijia, cron, or memory. Use topic=list to list topics."
 }
 
 func (t *HelpTool) Parameters() map[string]any {
@@ -99,7 +108,7 @@ func (t *HelpTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"topic": map[string]any{
 				"type":        "string",
-				"enum":        []string{"list", "self_ops", "mijia", "cron", "memory"},
+				"enum":        []string{"list", "self_ops", "mijia", "cron", "memory", "units", "agent", "browser"},
 				"description": "Manual topic to read (or 'list' to list all topics).",
 			},
 		},
@@ -111,11 +120,11 @@ func (t *HelpTool) Execute(_ context.Context, args map[string]any) *ToolResult {
 	topic, _ := args["topic"].(string)
 	topic = strings.ToLower(strings.TrimSpace(topic))
 	if topic == "" || topic == "list" {
-		return NewToolResult("可用手册主题：\n- self_ops：路由器自管理、可改路径、保护密钥与日志排查\n- mijia：米家设备控制与实时状态查询规范\n- cron：定时提醒与重复计划任务用法\n- memory：长期记忆维护与跨端 history 检索规范")
+		return NewToolResult("常驻任务 units、后台代理 agent、浏览器 browser、路由器管理 self_ops、米家 mijia、定时提醒 cron、长期记忆 memory")
 	}
 	body, ok := t.manuals[topic]
 	if !ok {
-		return ErrorResult(fmt.Sprintf("unknown help topic %q (available: list, self_ops, mijia, cron, memory)", topic))
+		return ErrorResult(fmt.Sprintf("unknown help topic %q; use topic=list", topic))
 	}
 	return NewToolResult(body)
 }

@@ -10,6 +10,8 @@ import (
 	integrationtools "github.com/sipeed/picoclaw/pkg/tools/integration"
 )
 
+var ErrMediaQueued = integrationtools.ErrMediaQueued
+
 type (
 	SendCallbackWithContext  = integrationtools.SendCallbackWithContext
 	ReactionCallback         = integrationtools.ReactionCallback

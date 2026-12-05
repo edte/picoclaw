@@ -563,12 +563,25 @@ func sessionTranscriptMessages(
 	includeThoughts bool,
 ) []sessionChatMessage {
 	transcript := make([]sessionChatMessage, 0, len(messages))
+	positions := make(map[string]int)
 
 	for _, msg := range messages {
 		attachments := sessionAttachments(msg)
 		var messageID, replyTo string
 		if msg.Chat != nil {
 			messageID, replyTo = msg.Chat.ID, msg.Chat.ReplyTo
+			if msg.Chat.Operation != "" {
+				if pos, ok := positions[messageID]; ok {
+					switch msg.Chat.Operation {
+					case "recall_message":
+						transcript[pos] = sessionChatMessage{}
+						delete(positions, messageID)
+					case "edit_message":
+						transcript[pos].Content = msg.Content
+					}
+				}
+				continue
+			}
 		}
 
 		switch msg.Role {
@@ -587,6 +600,9 @@ func sessionTranscriptMessages(
 				Attachments: attachments,
 			}
 			if sessionChatMessageVisible(chatMsg) {
+				if messageID != "" {
+					positions[messageID] = len(transcript)
+				}
 				transcript = append(transcript, chatMsg)
 			}
 
@@ -648,6 +664,9 @@ func sessionTranscriptMessages(
 				continue
 			}
 
+			if messageID != "" {
+				positions[messageID] = len(transcript)
+			}
 			transcript = append(transcript, chatMsg)
 			if hasToolCallsMsg {
 				transcript = append(transcript, toolCallsMsg)
@@ -664,6 +683,9 @@ func sessionTranscriptMessages(
 func filterSessionChatMessages(messages []sessionChatMessage) []sessionChatMessage {
 	filtered := messages[:0]
 	for _, msg := range messages {
+		if msg.Role == "" {
+			continue
+		}
 		if msg.Role != "user" && msg.Role != "assistant" {
 			continue
 		}

@@ -87,11 +87,13 @@ type Attachment struct {
 
 // ChatMessage holds delivery metadata stored with the transcript.
 type ChatMessage struct {
-	ID       string `json:"id,omitempty"`
-	Sender   string `json:"sender,omitempty"`
-	SenderID string `json:"sender_id,omitempty"`
-	ReplyTo  string `json:"reply_to,omitempty"`
-	By       string `json:"by,omitempty"`
+	ID        string `json:"id,omitempty"`
+	Sender    string `json:"sender,omitempty"`
+	SenderID  string `json:"sender_id,omitempty"`
+	ReplyTo   string `json:"reply_to,omitempty"`
+	By        string `json:"by,omitempty"`
+	Operation string `json:"operation,omitempty"`
+	QuoteID   string `json:"quote_id,omitempty"`
 }
 
 type Message struct {

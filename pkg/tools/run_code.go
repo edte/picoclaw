@@ -22,8 +22,15 @@ const (
 // RunCodeTool executes JavaScript in-process via goja and exposes all
 // registered tools in the agent's ToolRegistry as `tools.<name>(args)`.
 type RunCodeTool struct {
-	registry *ToolRegistry
-	timeout  time.Duration
+	registry  *ToolRegistry
+	timeout   time.Duration
+	workspace string
+	shell     *ShellTool
+}
+
+func (t *RunCodeTool) WithShellRuntime(shell *ShellTool) *RunCodeTool {
+	t.workspace, t.shell = shell.exec.workingDir, shell
+	return t
 }
 
 func NewRunCodeTool(registry *ToolRegistry, timeout time.Duration) *RunCodeTool {
@@ -50,7 +57,7 @@ func (t *RunCodeTool) Description() string {
 			"code is the body of an async function: return the final result, and use console.log for extra output. "+
 			"Each tools.<name>(args) call returns a parsed JS object/array when the tool outputs JSON, otherwise a string, "+
 			"and throws on error. Default timeout %ds (max %ds). "+
-			"Combine multiple tool calls, filtering, or formatting in one run_code call to save round trips.",
+			"Use runtime='node' for workspace fs, require, parallel await tools calls, for await (const row of tools.events(args)), or alice.page() for browser automation.",
 		int(t.timeout.Seconds()),
 		int(maxRunCodeTimeout.Seconds()),
 	)
@@ -69,6 +76,10 @@ func (t *RunCodeTool) Parameters() map[string]any {
 				"description": "Optional timeout in milliseconds (default 30000, max 120000).",
 				"minimum":     1,
 			},
+			"runtime": map[string]any{
+				"type": "string", "enum": []string{"goja", "node"},
+				"description": "Default goja for quick synchronous tools and computation. node enables fs, require, async tools, events and the browser.",
+			},
 		},
 		"required": []string{"code"},
 	}
@@ -84,6 +95,9 @@ func (t *RunCodeTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if args["runtime"] == "node" {
+		return t.executeNode(execCtx, code)
+	}
 
 	channel := ToolChannel(ctx)
 	chatID := ToolChatID(ctx)
