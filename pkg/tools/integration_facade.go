@@ -105,3 +105,7 @@ func NewWebFetchToolWithConfig(
 ) (*WebFetchTool, error) {
 	return integrationtools.NewWebFetchToolWithConfig(maxChars, proxy, format, fetchLimitBytes, privateHostWhitelist)
 }
+
+func NewWebReadTool(fetcher *WebFetchTool, workspace string) Tool {
+	return integrationtools.NewWebReadTool(fetcher, workspace)
+}

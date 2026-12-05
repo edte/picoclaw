@@ -148,6 +148,9 @@ func registerSharedTools(
 				logger.ErrorCF("agent", "Failed to create web fetch tool", map[string]any{"error": err.Error()})
 			} else {
 				agent.Tools.Register(fetchTool)
+				if cfg.Tools.CodeMode.Enabled {
+					agent.Tools.Register(tools.NewWebReadTool(fetchTool, agent.Workspace))
+				}
 			}
 		}
 

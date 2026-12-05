@@ -376,8 +376,13 @@ func HtmlToMarkdown(htmlStr string) (string, error) {
 		return "", err
 	}
 
+	return HTMLNodeToMarkdown(doc), nil
+}
+
+// HTMLNodeToMarkdown converts a parsed document or one of its subtrees.
+func HTMLNodeToMarkdown(node *html.Node) string {
 	c := newConverter()
-	c.walk(doc)
+	c.walk(node)
 
 	res := c.stack[0].String()
 
@@ -407,5 +412,5 @@ func HtmlToMarkdown(htmlStr string) (string, error) {
 	// by a non-whitespace char, so "    - nested" (4 spaces) is left untouched.
 	res = reLeadingLineSpace.ReplaceAllString(res, "$2")
 
-	return res, nil
+	return res
 }

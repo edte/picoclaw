@@ -2096,99 +2096,82 @@ func (t *WebFetchTool) Parameters() map[string]any {
 	}
 }
 
+func (t *WebFetchTool) validateURL(urlStr string) error {
+	parsedURL, err := url.Parse(urlStr)
+	if err != nil {
+		return fmt.Errorf("invalid URL: %w", err)
+	}
+	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
+		return errors.New("only http/https URLs are allowed")
+	}
+	if parsedURL.Host == "" {
+		return errors.New("missing domain in URL")
+	}
+
+	// Block obvious local addresses before dialing. The HTTP client also
+	// checks resolved IPs and redirects.
+	if utils.IsObviousPrivateHost(parsedURL.Hostname(), t.whitelist, func() bool {
+		return allowPrivateWebFetchHosts.Load()
+	}) {
+		return errors.New("fetching private or local network hosts is not allowed")
+	}
+	return nil
+}
+
+func (t *WebFetchTool) fetch(ctx context.Context, urlStr string) (*http.Response, []byte, error) {
+	if err := t.validateURL(urlStr); err != nil {
+		return nil, nil, err
+	}
+
+	doFetch := func(ua string) (*http.Response, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, "GET", urlStr, nil)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to create request: %w", err)
+		}
+		utils.AllowConfiguredProxyFirstHop(req, t.client.Transport)
+		req.Header.Set("User-Agent", ua)
+		resp, err := t.client.Do(req)
+		if err != nil {
+			return nil, nil, fmt.Errorf("request failed: %w", err)
+		}
+		body := http.MaxBytesReader(nil, resp.Body, t.fetchLimitBytes)
+		defer body.Close()
+
+		data, err := io.ReadAll(body)
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			return nil, nil, fmt.Errorf("failed to read response: size exceeded %d bytes limit", t.fetchLimitBytes)
+		}
+		return resp, data, err
+	}
+
+	resp, body, err := doFetch(userAgent)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Some sites allow-list a User-Agent that identifies their client.
+	if resp.StatusCode == http.StatusForbidden && resp.Header.Get("Cf-Mitigated") == "challenge" {
+		logger.DebugCF("tool", "Cloudflare challenge detected, retrying with honest User-Agent",
+			map[string]any{"url": urlStr})
+		return doFetch(fmt.Sprintf(userAgentHonest, config.Version))
+	}
+	return resp, body, nil
+}
+
 func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
 	urlStr, ok := args["url"].(string)
 	if !ok {
 		return ErrorResult("url is required")
 	}
-
-	parsedURL, err := url.Parse(urlStr)
+	resp, body, err := t.fetch(ctx, urlStr)
 	if err != nil {
-		return ErrorResult(fmt.Sprintf("invalid URL: %v", err))
-	}
-
-	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
-		return ErrorResult("only http/https URLs are allowed")
-	}
-
-	if parsedURL.Host == "" {
-		return ErrorResult("missing domain in URL")
-	}
-
-	// Lightweight pre-flight: block obvious localhost/literal-IP without DNS resolution.
-	// The real SSRF guard is newSafeDialContext at connect time.
-	hostname := parsedURL.Hostname()
-	if utils.IsObviousPrivateHost(hostname, t.whitelist, func() bool {
-		return allowPrivateWebFetchHosts.Load()
-	}) {
-		return ErrorResult("fetching private or local network hosts is not allowed")
-	}
-
-	maxChars := t.maxChars
-	if mc, ok := args["maxChars"].(float64); ok {
-		if int(mc) > 100 {
-			maxChars = int(mc)
-		}
-	}
-
-	doFetch := func(ua string) (*http.Response, []byte, error) {
-		req, reqErr := http.NewRequestWithContext(ctx, "GET", urlStr, nil)
-		if reqErr != nil {
-			return nil, nil, fmt.Errorf("failed to create request: %w", reqErr)
-		}
-		utils.AllowConfiguredProxyFirstHop(req, t.client.Transport)
-		req.Header.Set("User-Agent", ua)
-		resp, doErr := t.client.Do(req)
-		if doErr != nil {
-			return nil, nil, fmt.Errorf("request failed: %w", doErr)
-		}
-		resp.Body = http.MaxBytesReader(nil, resp.Body, t.fetchLimitBytes)
-
-		b, readErr := io.ReadAll(resp.Body)
-		return resp, b, readErr
-	}
-
-	resp, body, err := doFetch(userAgent)
-	if resp != nil && resp.Body != nil {
-		defer resp.Body.Close()
-	}
-
-	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			return ErrorResult(
-				fmt.Sprintf(
-					"failed to read response: size exceeded %d bytes limit",
-					t.fetchLimitBytes,
-				),
-			)
-		}
 		return ErrorResult(err.Error())
 	}
 
-	// Cloudflare (and similar WAFs) signal bot challenges with 403 + cf-mitigated: challenge.
-	// Retry once with an honest User-Agent that identifies picoclaw, which some
-	// operators explicitly allow-list for AI assistants.
-	if resp.StatusCode == http.StatusForbidden && resp.Header.Get("Cf-Mitigated") == "challenge" {
-		logger.DebugCF("tool", "Cloudflare challenge detected, retrying with honest User-Agent",
-			map[string]any{"url": urlStr})
-		honestUA := fmt.Sprintf(userAgentHonest, config.Version)
-		resp2, body2, err2 := doFetch(honestUA)
-		if resp2 != nil && resp2.Body != nil {
-			defer resp2.Body.Close()
-		}
-
-		if err2 == nil {
-			resp, body = resp2, body2
-		} else {
-			var maxBytesErr *http.MaxBytesError
-			if errors.As(err2, &maxBytesErr) {
-				return ErrorResult(
-					fmt.Sprintf("failed to read response: size exceeded %d bytes limit", t.fetchLimitBytes),
-				)
-			}
-			return ErrorResult(err2.Error())
-		}
+	maxChars := t.maxChars
+	if mc, ok := args["maxChars"].(float64); ok && int(mc) > 100 {
+		maxChars = int(mc)
 	}
 
 	bodyStr := string(body)
