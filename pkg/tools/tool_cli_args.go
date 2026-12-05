@@ -43,6 +43,22 @@ func parseToolCLIJSON(text string, stdin io.Reader) (map[string]any, error) {
 	return args, nil
 }
 
+func parseJobsCLIArgs(words []string) (map[string]any, error) {
+	if len(words) == 0 || len(words) == 1 && words[0] == "list" {
+		return map[string]any{"action": "list"}, nil
+	}
+	if len(words) == 1 && strings.HasPrefix(words[0], "shell-job-") {
+		return map[string]any{"action": "status", "job_id": words[0]}, nil
+	}
+	if len(words) == 2 && strings.TrimSpace(words[1]) != "" && !strings.HasPrefix(words[1], "-") {
+		switch words[0] {
+		case "status", "tail", "stop":
+			return map[string]any{"action": words[0], "job_id": words[1]}, nil
+		}
+	}
+	return nil, fmt.Errorf("invalid job command. See alice jobs --help")
+}
+
 func parseToolCLIOptions(words []string, schema map[string]any, stdin io.Reader) (map[string]any, error) {
 	properties, _ := schema["properties"].(map[string]any)
 	args := make(map[string]any)

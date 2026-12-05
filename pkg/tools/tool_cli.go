@@ -57,9 +57,17 @@ type toolCLIDescription struct {
 
 const toolCLIUsage = `Usage
   alice                             List built-in tools
+  alice jobs --help                 Show background job commands
   alice <tool> --help               Show arguments for a tool
   alice <tool> [arguments]          Pass flags, required positional values, or one JSON object
   alice <tool> -                    Read a JSON object from standard input
+`
+
+const jobsCLIUsage = `Usage
+  alice jobs                        List background jobs
+  alice jobs JOB_ID                 Show a job's status
+  alice jobs tail JOB_ID            Read recent output
+  alice jobs stop JOB_ID            Stop a job
 `
 
 // RunToolCLI implements the alice launcher and the picoclaw tool subcommand
@@ -112,7 +120,14 @@ func RunToolCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	rest := args[1:]
 	var values map[string]any
 	var err error
-	if raw, ok := rawToolCLIArgs(rest); ok {
+	if name == "jobs" {
+		if len(rest) == 1 && (rest[0] == "--help" || rest[0] == "-h") {
+			fmt.Fprint(stdout, jobsCLIUsage)
+			return 0
+		}
+		name = ShellJobsToolName
+		values, err = parseJobsCLIArgs(rest)
+	} else if raw, ok := rawToolCLIArgs(rest); ok {
 		values, err = parseToolCLIJSON(raw, stdin)
 	} else {
 		resp, requestErr := request(http.MethodGet, "/tools/"+url.PathEscape(name), nil)

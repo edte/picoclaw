@@ -128,7 +128,9 @@ func (t *ShellTool) startJob(ctx context.Context, command, cwd string, timeout t
 		}
 		cb(bgCtx, SilentResult(msg))
 	}()
-	return AsyncResult(fmt.Sprintf("%s started in the background. Live log: %s\nUse shell_jobs to check its status, read the tail, or stop it. Completion is reported automatically.",
+	return AsyncResult(fmt.Sprintf("%s started in the background. Live log at %s.\n"+
+		"Use alice jobs %[1]s for status, alice jobs tail %[1]s for output, or alice jobs stop %[1]s to stop. "+
+		"Completion is reported automatically.",
 		jobID, file.Name()))
 }
 
@@ -223,7 +225,7 @@ func (t *ShellJobsTool) Name() string { return ShellJobsToolName }
 func (t *ShellJobsTool) Description() string {
 	return "Manage background shell jobs. list shows recent jobs, status shows elapsed time and exit status, " +
 		"tail reads the last 16 KiB of live output, and stop terminates the job and its child processes. " +
-		"Successful stop is confirmed in the result."
+		"Successful stop is confirmed in the result. From shell, see alice jobs --help."
 }
 
 func (t *ShellJobsTool) Parameters() map[string]any {

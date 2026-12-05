@@ -31,6 +31,11 @@ func TestShellJobsInspectLiveOutputAndStop(t *testing.T) {
 		t.Fatalf("start = %#v", start)
 	}
 	id, _, _ := strings.Cut(start.ForLLM, " ")
+	for _, command := range []string{"alice jobs " + id, "alice jobs tail " + id, "alice jobs stop " + id} {
+		if !strings.Contains(start.ForLLM, command) {
+			t.Fatalf("start did not explain %q: %s", command, start.ForLLM)
+		}
+	}
 
 	// The new registry instance models a config reload. An operator in another
 	// session of the same agent can still manage the job.
@@ -40,29 +45,53 @@ func TestShellJobsInspectLiveOutputAndStop(t *testing.T) {
 	defer cancel()
 	defer reg.ExecuteWithContext(viewCtx, ShellJobsToolName,
 		map[string]any{"action": "stop", "job_id": id}, "pico", "web", nil)
-	call := func(action string, result any) {
+	env, release := NewToolBridge(reg).Bind(WithToolContext(viewCtx, "pico", "web"))
+	defer release()
+	for _, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		t.Setenv(name, value)
+	}
+	run := func(args ...string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		exit := RunToolCLI(args, strings.NewReader(""), &stdout, &stderr)
+		return exit, stdout.String(), stderr.String()
+	}
+	call := func(result any, args ...string) {
 		t.Helper()
-		res := reg.ExecuteWithContext(viewCtx, ShellJobsToolName,
-			map[string]any{"action": action, "job_id": id}, "pico", "web", nil)
-		if res.IsError {
-			t.Fatalf("%s: %s", action, res.ForLLM)
+		exit, out, errOut := run(args...)
+		if exit != 0 {
+			t.Fatalf("alice %v exited %d: %s", args, exit, errOut)
 		}
-		if err := json.Unmarshal([]byte(res.ForLLM), result); err != nil {
-			t.Fatalf("%s response is not JSON: %v", action, err)
+		if err := json.Unmarshal([]byte(out), result); err != nil {
+			t.Fatalf("alice %v response is not JSON: %v", args, err)
 		}
 	}
 
+	if exit, out, _ := run("jobs", "--help"); exit != 0 || !strings.Contains(out, "alice jobs tail JOB_ID") {
+		t.Fatalf("expected short job help, exit = %d, output = %q", exit, out)
+	}
+	if exit, _, errOut := run("jobs", "stop"); exit != 2 || !strings.Contains(errOut, "alice jobs --help") {
+		t.Fatalf("expected help hint for missing job ID, exit = %d, error = %q", exit, errOut)
+	}
+	if exit, _, errOut := run("jobs", "shell-job-missing"); exit != 1 || !strings.Contains(errOut, "not found") {
+		t.Fatalf("expected unknown job error, exit = %d, error = %q", exit, errOut)
+	}
 	var jobs []shellJobInfo
-	call("list", &jobs)
+	call(&jobs, "jobs")
 	if len(jobs) != 1 || jobs[0].ID != id || jobs[0].Status != "running" || !strings.Contains(start.ForLLM, jobs[0].LogPath) {
 		t.Fatalf("unexpected live job list: %#v", jobs)
+	}
+	var status shellJobInfo
+	call(&status, "jobs", id)
+	if status.ID != id || status.Status != "running" {
+		t.Fatalf("short status command returned %#v", status)
 	}
 	var tail struct {
 		shellJobInfo
 		Output string `json:"output"`
 	}
 	for {
-		call("tail", &tail)
+		call(&tail, "jobs", "tail", id)
 		if strings.Contains(tail.Output, "building\n") && strings.Contains(tail.Output, "diagnostic\n") {
 			break
 		}
@@ -85,14 +114,17 @@ func TestShellJobsInspectLiveOutputAndStop(t *testing.T) {
 		t.Fatalf("other agent could stop job %s: %#v", id, res)
 	}
 
-	for _, action := range []string{"stop", "status", "stop"} {
-		var info shellJobInfo
-		call(action, &info)
-		if info.Status != "stopped" || info.FinishedAt.IsZero() {
-			t.Fatalf("%s after stop: %#v", action, info)
+	for _, args := range [][]string{
+		{"jobs", "stop", id},
+		{"shell-jobs", "status", "--job-id", id},
+		{"jobs", "stop", id},
+	} {
+		call(&status, args...)
+		if status.Status != "stopped" || status.FinishedAt.IsZero() {
+			t.Fatalf("alice %v after stop: %#v", args, status)
 		}
 	}
-	call("tail", &tail)
+	call(&tail, "jobs", "tail", id)
 	if tail.Output != string(log) {
 		t.Fatalf("stopped job's output changed or disappeared: %q", tail.Output)
 	}

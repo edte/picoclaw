@@ -60,7 +60,7 @@ func (t *ShellTool) Description() string {
 			"The command gets no input: run nothing interactive. Built-in tools are callable from the command as "+
 			"`alice <tool> --argument value` (prints the result; `alice <tool> --help` shows its arguments). "+
 			"With background true it returns a job ID and live log path at once. "+
-			"Default %d hours, timeout_ms at most %d. Use shell_jobs to inspect or stop the job. "+
+			"Default %d hours, timeout_ms at most %d. Use alice jobs to list jobs and alice jobs --help for status, logs, and stop. "+
 			"The exit status and output tail are returned automatically as [shell-job-N 完成].",
 		interpreter, int(t.timeout.Seconds()), maxShellTimeout.Milliseconds(),
 		int(defaultShellBgTimeout.Hours()), maxShellBgTimeout.Milliseconds(),
