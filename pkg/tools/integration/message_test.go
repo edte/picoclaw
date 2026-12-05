@@ -321,6 +321,51 @@ func TestMessageTool_Parameters_WithLocalMediaEnabled(t *testing.T) {
 	}
 }
 
+func TestMessageToolKeepsDeliveredPicoAttachment(t *testing.T) {
+	dir := t.TempDir()
+	inbox := filepath.Join(dir, "attachments")
+	store := media.NewFileMediaStore().WithChatFiles(inbox)
+	source := filepath.Join(dir, "report.txt")
+	if err := os.WriteFile(source, []byte("saved report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tool := NewMessageTool()
+	tool.ConfigureLocalMedia(dir, true, 100, nil)
+	tool.SetMediaStore(store)
+	ctx := WithToolContext(context.Background(), "pico", "pico:session")
+	args := map[string]any{"media": []any{map[string]any{"path": "report.txt"}}}
+	tool.SetSendCallback(func(context.Context, string, string, string, string, []bus.MediaPart) error {
+		return errors.New("delivery failed")
+	})
+	if res := tool.Execute(ctx, args); !res.IsError {
+		t.Fatal("expected send failure")
+	}
+	entries, err := os.ReadDir(inbox)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("failed send left files: %v, error: %v", entries, err)
+	}
+
+	var ref string
+	tool.SetSendCallback(func(_ context.Context, _, _, _, _ string, parts []bus.MediaPart) error {
+		ref = parts[0].Ref
+		return nil
+	})
+	if res := tool.Execute(ctx, args); res.IsError {
+		t.Fatal(res.ForLLM)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	path, err := media.NewFileMediaStore().WithChatFiles(inbox).Resolve(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if string(data) != "saved report" || err != nil {
+		t.Fatalf("attachment content = %q, err %v", data, err)
+	}
+}
+
 func TestMessageTool_Execute_WithMediaDisabled(t *testing.T) {
 	tool := NewMessageTool()
 	tool.SetSendCallback(func(

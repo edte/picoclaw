@@ -1,6 +1,7 @@
 import { IconCheck, IconCopy } from "@tabler/icons-react"
 import { useTranslation } from "react-i18next"
 
+import { ChatFileAttachments } from "@/components/chat/chat-file-attachments"
 import { Button } from "@/components/ui/button"
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import { formatMessageTime } from "@/hooks/use-pico-chat"
@@ -45,6 +46,8 @@ export function UserMessage({
           ))}
         </div>
       )}
+
+      <ChatFileAttachments attachments={attachments} alignEnd />
 
       {hasText && (
         <div className="relative max-w-[88%] sm:max-w-[78%]">

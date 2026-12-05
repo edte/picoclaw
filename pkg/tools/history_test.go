@@ -181,3 +181,16 @@ func TestHistoryTool_FiltersBySender(t *testing.T) {
 		})
 	}
 }
+
+func TestHistoryToolFindsAttachmentWithoutCaption(t *testing.T) {
+	workspace := t.TempDir()
+	writeTestJSONLSession(t, filepath.Join(workspace, "sessions"), "chat", "chat", "",
+		[]providers.Message{{
+			Role:        "user",
+			Attachments: []providers.Attachment{{Type: "file", Filename: "project-report.pdf"}},
+		}})
+	result := NewHistoryTool(workspace).Execute(context.Background(), map[string]any{"query": "project-report"})
+	if result.IsError || !strings.Contains(result.ForLLM, "project-report.pdf") {
+		t.Fatalf("attachment missing from history search: %s", result.ForLLM)
+	}
+}

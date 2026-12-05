@@ -768,6 +768,16 @@ func (c *QQChannel) extractInboundAttachments(
 
 	storeMedia := func(localPath string, attachment *dto.MessageAttachment) string {
 		if store := c.GetMediaStore(); store != nil {
+			if files, ok := store.(*media.FileMediaStore); ok && files.KeepsChatFiles() {
+				if file, err := os.Open(localPath); err == nil {
+					ref, _, saveErr := files.SaveChatFile(file, qqAttachmentFilename(attachment), config.DefaultMaxMediaSize)
+					_ = file.Close()
+					if saveErr == nil {
+						_ = os.Remove(localPath)
+						return ref
+					}
+				}
+			}
 			ref, err := store.Store(localPath, media.MediaMeta{
 				Filename:      qqAttachmentFilename(attachment),
 				ContentType:   attachment.ContentType,

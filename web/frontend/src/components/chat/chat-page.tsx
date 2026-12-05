@@ -30,17 +30,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  CHAT_IMAGE_ACCEPT,
-  buildChatImageAttachments,
+  type DraftAttachment,
+  buildChatAttachments,
   getTransferredFiles,
   hasFileTransfer,
-} from "@/features/chat/image-input"
+} from "@/features/chat/attachment-input"
 import { useChatModels } from "@/hooks/use-chat-models"
 import { useGateway } from "@/hooks/use-gateway"
 import { usePicoChat } from "@/hooks/use-pico-chat"
 import type { AssistantDetailVisibility } from "@/store/chat"
 import type { ConnectionState } from "@/store/chat"
-import type { ChatAttachment } from "@/store/chat"
 import {
   activeVoiceArchiveAtom,
   assistantDetailVisibilityAtom,
@@ -109,7 +108,9 @@ export function ChatPage() {
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [hasScrolled, setHasScrolled] = useState(false)
   const [input, setInput] = useState("")
-  const [attachments, setAttachments] = useState<ChatAttachment[]>([])
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([])
+  const [isSending, setIsSending] = useState(false)
+  const attachmentPreviews = useRef(new Set<string>())
   const [isDragActive, setIsDragActive] = useState(false)
   const archive = useAtomValue(activeVoiceArchiveAtom)
   const [assistantDetailVisibility, setAssistantDetailVisibility] = useAtom(
@@ -179,42 +180,67 @@ export function ChatPage() {
     }
   }, [activeSessionId, archive, messages, isTyping, isAtBottom])
 
-  const handleSend = () => {
-    if ((!input.trim() && attachments.length === 0) || !canInput) return
-    if (
-      sendMessage({
-        content: input,
-        attachments,
-      })
-    ) {
-      setInput("")
-      setAttachments([])
+  useEffect(() => {
+    const previews = attachmentPreviews.current
+    return () => previews.forEach((url) => URL.revokeObjectURL(url))
+  }, [])
+
+  const releasePreview = ({ previewUrl }: DraftAttachment) => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+      attachmentPreviews.current.delete(previewUrl)
     }
   }
 
-  const handleAddImages = () => {
-    if (!canInput) return
+  const handleSend = async () => {
+    if ((!input.trim() && attachments.length === 0) || !canInput || isSending)
+      return
+    setIsSending(true)
+    try {
+      if (
+        await sendMessage({
+          content: input,
+          attachments: attachments.map(({ file }) => file),
+        })
+      ) {
+        setInput((current) => (current === input ? "" : current))
+        attachments.forEach(releasePreview)
+        setAttachments([])
+      }
+    } finally {
+      setIsSending(false)
+    }
+  }
+
+  const handleAddAttachments = () => {
+    if (!canInput || isSending) return
     fileInputRef.current?.click()
   }
 
   const handleRemoveAttachment = (index: number) => {
+    const attachment = attachments[index]
+    if (isSending || !attachment) return
+    releasePreview(attachment)
     setAttachments((prev) => prev.filter((_, itemIndex) => itemIndex !== index))
   }
 
-  const appendImageFiles = async (files: readonly File[]) => {
-    if (!canInput || files.length === 0) {
+  const appendFiles = (files: readonly File[]) => {
+    if (!canInput || isSending || files.length === 0) {
       return
     }
 
-    const nextAttachments = await buildChatImageAttachments(files, t)
+    const nextAttachments = buildChatAttachments(files, attachments.length, t)
     if (nextAttachments.length === 0) {
       return
     }
 
+    for (const { previewUrl } of nextAttachments) {
+      if (previewUrl) attachmentPreviews.current.add(previewUrl)
+    }
     setAttachments((prev) => [...prev, ...nextAttachments])
   }
 
-  const handleImageSelection = async (event: ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelection = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? [])
     event.target.value = ""
 
@@ -222,7 +248,7 @@ export function ChatPage() {
       return
     }
 
-    await appendImageFiles(files)
+    appendFiles(files)
   }
 
   const resetDragState = () => {
@@ -230,15 +256,13 @@ export function ChatPage() {
     setIsDragActive(false)
   }
 
-  const handleComposerPaste = async (
-    event: ClipboardEvent<HTMLTextAreaElement>,
-  ) => {
+  const handleComposerPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = getTransferredFiles(event.clipboardData)
     if (files.length === 0) {
       return
     }
 
-    await appendImageFiles(files)
+    appendFiles(files)
   }
 
   const handleComposerDragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -279,7 +303,7 @@ export function ChatPage() {
     event.dataTransfer.dropEffect = canInput ? "copy" : "none"
   }
 
-  const handleComposerDrop = async (event: DragEvent<HTMLDivElement>) => {
+  const handleComposerDrop = (event: DragEvent<HTMLDivElement>) => {
     if (!hasFileTransfer(event.dataTransfer)) {
       return
     }
@@ -292,7 +316,7 @@ export function ChatPage() {
       return
     }
 
-    await appendImageFiles(files)
+    appendFiles(files)
   }
 
   const canSubmit =
@@ -424,17 +448,16 @@ export function ChatPage() {
       <input
         ref={fileInputRef}
         type="file"
-        accept={CHAT_IMAGE_ACCEPT}
         multiple
         className="hidden"
-        onChange={handleImageSelection}
+        onChange={handleFileSelection}
       />
 
       <ChatComposer
         input={input}
         attachments={attachments}
         onInputChange={setInput}
-        onAddImages={handleAddImages}
+        onAddAttachments={handleAddAttachments}
         onPaste={handleComposerPaste}
         onDragEnter={handleComposerDragEnter}
         onDragLeave={handleComposerDragLeave}
@@ -442,13 +465,14 @@ export function ChatPage() {
         onDrop={handleComposerDrop}
         onRemoveAttachment={handleRemoveAttachment}
         onSend={handleSend}
-        onContextDetail={() => {
-          if (sendMessage({ content: "/context", attachments: [] })) {
+        onContextDetail={async () => {
+          if (await sendMessage({ content: "/context" })) {
             setInput("")
           }
         }}
         inputDisabledReason={inputDisabledReason}
-        canSend={canSubmit}
+        canSend={canSubmit && !isSending}
+        isSending={isSending}
         isDragActive={isDragActive}
         contextUsage={contextUsage}
         modelControl={

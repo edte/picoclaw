@@ -44,6 +44,10 @@ func (a *channelManagerAdapter) SendMedia(ctx context.Context, msg bus.OutboundM
 	return a.inner.SendMedia(ctx, msg)
 }
 
+func (a *channelManagerAdapter) SendMediaWithIDs(ctx context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
+	return a.inner.SendMediaWithIDs(ctx, msg)
+}
+
 func (a *channelManagerAdapter) SendPlaceholder(ctx context.Context, channel, chatID string) bool {
 	return a.inner.SendPlaceholder(ctx, channel, chatID)
 }

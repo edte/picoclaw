@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
@@ -118,4 +119,31 @@ func TestChatWakeQueuesScriptText(t *testing.T) {
 	result := tool.Execute(context.Background(), map[string]any{"text": " script finished "})
 	require.False(t, result.IsError)
 	require.JSONEq(t, `{"queued":true}`, result.ForLLM)
+}
+
+func TestChatFileResolvesOnlyTheCurrentConversation(t *testing.T) {
+	dir := t.TempDir()
+	store := media.NewFileMediaStore().WithChatFiles(filepath.Join(dir, "media"))
+	ref, _, err := store.SaveChatFile(strings.NewReader("sample"), "example.txt", 100)
+	require.NoError(t, err)
+	transcripts, err := memory.NewJSONLStore(filepath.Join(dir, "sessions"))
+	require.NoError(t, err)
+	ctx := WithToolSessionContext(context.Background(), "main", "chat-one", nil)
+	require.NoError(t, transcripts.AddFullMessage(ctx, "chat-one", providers.Message{
+		Role:        "user",
+		Attachments: []providers.Attachment{{Type: "file", Ref: ref, Filename: "example.txt"}},
+	}))
+	rows := NewChatRowsTool(dir).Execute(ctx, nil)
+	require.False(t, rows.IsError)
+	require.Contains(t, rows.ForLLM, `"handle":"file#1.0"`)
+
+	tool := NewChatFileTool(dir)
+	tool.SetMediaStore(store)
+	res := tool.Execute(ctx, map[string]any{"handle": "file#1.0"})
+	require.False(t, res.IsError, res.ForLLM)
+	require.Contains(t, res.ForLLM, `"name":"example.txt"`)
+	require.Contains(t, res.ForLLM, `"size":6`)
+	require.True(t, tool.Execute(ctx, map[string]any{"handle": "file#1.1"}).IsError)
+	other := WithToolSessionContext(context.Background(), "main", "chat-two", nil)
+	require.True(t, tool.Execute(other, map[string]any{"handle": "file#1.0"}).IsError)
 }

@@ -213,7 +213,7 @@ func registerSharedTools(
 						Parts:      mediaParts,
 					}
 					if al.channelManager != nil && channel != "" {
-						return al.channelManager.SendMedia(ctx, outboundMedia)
+						return al.sendChatAttachments(ctx, agent, outboundMedia, content)
 					}
 					pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer pubCancel()
@@ -431,6 +431,7 @@ func registerSharedTools(
 			agent.Tools.Register(tools.NewRunCodeTool(agent.Tools, timeout))
 			agent.Tools.Register(tools.NewChatRowsTool(agent.Workspace))
 			agent.Tools.Register(tools.NewChatEventsTool(agent.Workspace))
+			agent.Tools.Register(tools.NewChatFileTool(agent.Workspace))
 			agent.Tools.Register(tools.NewChatWakeTool(al.wakeCurrentChat))
 			if cfg.Tools.IsToolEnabled("message") {
 				agent.Tools.Register(tools.NewSayTool(func(ctx context.Context, text, replyTo string) ([]string, error) {

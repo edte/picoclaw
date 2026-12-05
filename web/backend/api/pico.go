@@ -24,6 +24,7 @@ func (h *Handler) registerPicoRoutes(mux *http.ServeMux) {
 	// This allows the frontend to connect via the same port as the web UI,
 	// avoiding the need to expose extra ports for WebSocket communication.
 	mux.HandleFunc("GET /pico/ws", h.handleWebSocketProxy())
+	mux.Handle("POST /pico/send", http.NewCrossOriginProtection().Handler(h.handlePicoMediaProxy()))
 	mux.HandleFunc("GET /pico/media/{id}", h.handlePicoMediaProxy())
 	mux.HandleFunc("HEAD /pico/media/{id}", h.handlePicoMediaProxy())
 }

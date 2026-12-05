@@ -219,6 +219,7 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 	}
 
 	if err := t.sendCallback(ctx, channel, chatID, content, replyToMessageID, parts); err != nil {
+		t.discardChatFiles(parts)
 		return &ToolResult{
 			ForLLM:  fmt.Sprintf("sending message: %v", err),
 			IsError: true,
@@ -275,7 +276,7 @@ func parseMessageMediaArgs(raw any) ([]messageMediaArg, error) {
 func (t *MessageTool) buildMediaParts(
 	channel, chatID, content string,
 	mediaArgs []messageMediaArg,
-) ([]bus.MediaPart, error) {
+) (_ []bus.MediaPart, retErr error) {
 	if len(mediaArgs) == 0 {
 		return nil, nil
 	}
@@ -291,6 +292,11 @@ func (t *MessageTool) buildMediaParts(
 
 	scope := fmt.Sprintf("tool:message:%s:%s", channel, chatID)
 	parts := make([]bus.MediaPart, 0, len(mediaArgs))
+	defer func() {
+		if retErr != nil {
+			t.discardChatFiles(parts)
+		}
+	}()
 	for i, item := range mediaArgs {
 		resolved, err := fstools.ValidatePathWithAllowPaths(item.Path, t.workspace, t.restrict, t.allowPaths)
 		if err != nil {
@@ -303,6 +309,9 @@ func (t *MessageTool) buildMediaParts(
 		if info.IsDir() {
 			return nil, fmt.Errorf("media[%d] path is a directory, expected a file", i)
 		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("media[%d] path must be a regular file", i)
+		}
 		if t.maxFileSize > 0 && info.Size() > int64(t.maxFileSize) {
 			return nil, fmt.Errorf("media[%d] file too large: %d bytes (max %d bytes)", i, info.Size(), t.maxFileSize)
 		}
@@ -313,12 +322,28 @@ func (t *MessageTool) buildMediaParts(
 		}
 		contentType := detectMessageMediaType(resolved)
 		partType := normalizeMessageMediaType(item.Type, filename, contentType)
-		ref, err := t.mediaStore.Store(resolved, media.MediaMeta{
+		meta := media.MediaMeta{
 			Filename:      filename,
 			ContentType:   contentType,
 			Source:        "tool:message",
 			CleanupPolicy: media.CleanupPolicyForgetOnly,
-		}, scope)
+		}
+		var ref string
+		if store, ok := t.mediaStore.(*media.FileMediaStore); ok && store.KeepsChatFiles() &&
+			(channel == "pico" || channel == "qq") {
+			file, openErr := os.Open(resolved)
+			if openErr != nil {
+				return nil, fmt.Errorf("open media[%d]: %w", i, openErr)
+			}
+			var saved media.MediaMeta
+			ref, saved, err = store.SaveChatFile(file, filename, int64(t.maxFileSize))
+			_ = file.Close()
+			if err == nil {
+				filename = saved.Filename
+			}
+		} else {
+			ref, err = t.mediaStore.Store(resolved, meta, scope)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to register media[%d]: %w", i, err)
 		}
@@ -335,6 +360,16 @@ func (t *MessageTool) buildMediaParts(
 		parts = append(parts, part)
 	}
 	return parts, nil
+}
+
+func (t *MessageTool) discardChatFiles(parts []bus.MediaPart) {
+	if store, ok := t.mediaStore.(*media.FileMediaStore); ok {
+		for _, part := range parts {
+			if media.IsChatFile(part.Ref) {
+				_ = store.RemoveChatFile(part.Ref)
+			}
+		}
+	}
 }
 
 func detectMessageMediaType(path string) string {

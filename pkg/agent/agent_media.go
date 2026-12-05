@@ -119,6 +119,11 @@ func resolveMediaRefs(
 			mime := detectMIME(localPath, meta)
 			pathTags = append(pathTags, buildPathTag(mime, localPath))
 
+			if m.Role == "user" && idx >= currentTurnStart && media.IsChatFile(ref) && strings.HasPrefix(mime, "image/") {
+				if image := encodeImageToDataURL(localPath, mime, info, maxSize); image != "" {
+					resolved = append(resolved, image)
+				}
+			}
 			if m.Role == "tool" && idx >= currentTurnStart && strings.HasPrefix(mime, "image/") {
 				dataURL := encodeImageToDataURL(localPath, mime, info, maxSize)
 				if dataURL != "" {

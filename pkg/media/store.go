@@ -73,12 +73,13 @@ type MediaCleanerConfig struct {
 // FileMediaStore is a pure in-memory implementation of MediaStore.
 // Files are expected to already exist on disk (e.g. in /tmp/picoclaw_media/).
 type FileMediaStore struct {
-	mu          sync.RWMutex
-	refs        map[string]mediaEntry
-	scopeToRefs map[string]map[string]struct{}
-	refToScope  map[string]string
-	refToPath   map[string]string
-	pathStates  map[string]pathRefState
+	chatFilesDir string
+	mu           sync.RWMutex
+	refs         map[string]mediaEntry
+	scopeToRefs  map[string]map[string]struct{}
+	refToScope   map[string]string
+	refToPath    map[string]string
+	pathStates   map[string]pathRefState
 
 	cleanerCfg MediaCleanerConfig
 	stop       chan struct{}
@@ -149,18 +150,15 @@ func (s *FileMediaStore) Store(localPath string, meta MediaMeta, scope string) (
 
 // Resolve returns the local path for the given ref.
 func (s *FileMediaStore) Resolve(ref string) (string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	entry, ok := s.refs[ref]
-	if !ok {
-		return "", fmt.Errorf("media store: unknown ref: %s", ref)
-	}
-	return entry.path, nil
+	path, _, err := s.ResolveWithMeta(ref)
+	return path, err
 }
 
 // ResolveWithMeta returns the local path and metadata for the given ref.
 func (s *FileMediaStore) ResolveWithMeta(ref string) (string, MediaMeta, error) {
+	if IsChatFile(ref) {
+		return s.resolveChatFile(ref)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

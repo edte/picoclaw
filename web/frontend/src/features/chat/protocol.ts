@@ -139,9 +139,10 @@ export function handlePicoMessage(
           )
         : []
       const attachments: ChatAttachment[] | undefined =
-        media.length > 0
+        parseAttachments(payload) ??
+        (media.length > 0
           ? media.map((url) => ({ type: "image" as const, url }))
-          : undefined
+          : undefined)
       const timestamp =
         message.timestamp !== undefined &&
         Number.isFinite(Number(message.timestamp))

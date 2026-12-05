@@ -1,6 +1,7 @@
 import { getDefaultStore } from "jotai"
 import { toast } from "sonner"
 
+import { launcherFetch } from "@/api/http"
 import {
   loadSessionMessages,
   mergeHistoryMessages,
@@ -13,11 +14,7 @@ import {
 } from "@/features/chat/state"
 import { invalidateSocket, isCurrentSocket } from "@/features/chat/websocket"
 import i18n from "@/i18n"
-import {
-  type ChatAttachment,
-  getChatState,
-  updateChatStore,
-} from "@/store/chat"
+import { getChatState, updateChatStore } from "@/store/chat"
 import { type GatewayState, gatewayAtom } from "@/store/gateway"
 
 const store = getDefaultStore()
@@ -317,10 +314,10 @@ export async function hydrateActiveSession() {
 
 interface SendChatMessageInput {
   content: string
-  attachments?: ChatAttachment[]
+  attachments?: File[]
 }
 
-export function sendChatMessage({
+export async function sendChatMessage({
   content,
   attachments = [],
 }: SendChatMessageInput) {
@@ -330,16 +327,32 @@ export function sendChatMessage({
   }
 
   const normalizedContent = content.trim()
-  const normalizedAttachments = attachments
-    .filter((attachment) => attachment.type === "image" && attachment.url)
-    .map((attachment) => ({ ...attachment }))
-
-  if (!normalizedContent && normalizedAttachments.length === 0) {
+  if (!normalizedContent && attachments.length === 0) {
     return false
   }
 
   const socket = wsRef
   const id = `msg-${++msgIdCounter}-${Date.now()}`
+  if (attachments.length > 0) {
+    const form = new FormData()
+    form.append("content", normalizedContent)
+    for (const attachment of attachments) form.append("file", attachment)
+    const query = new URLSearchParams({
+      session_id: activeSessionIdRef,
+      message_id: id,
+    })
+    try {
+      const response = await launcherFetch(`/pico/send?${query}`, {
+        method: "POST",
+        body: form,
+      })
+      if (response.status === 204) return true
+    } catch (error) {
+      console.error("Failed to send chat attachments:", error)
+    }
+    toast.error(i18n.t("chat.attachmentSendFailed"))
+    return false
+  }
 
   updateChatStore((prev) => ({
     messages: [
@@ -348,8 +361,6 @@ export function sendChatMessage({
         id,
         role: "user",
         content: normalizedContent,
-        attachments:
-          normalizedAttachments.length > 0 ? normalizedAttachments : undefined,
         timestamp: Date.now(),
       },
     ],
@@ -359,7 +370,6 @@ export function sendChatMessage({
   try {
     const payload: Record<string, unknown> = {
       content: normalizedContent,
-      media: normalizedAttachments.map((attachment) => attachment.url),
     }
 
     socket.send(

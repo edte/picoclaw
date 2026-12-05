@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,17 +25,22 @@ const (
 	chatMaxLineBytes   = 10 * 1024 * 1024
 )
 
+type chatRowAttachment struct {
+	providers.Attachment
+	Handle string `json:"handle,omitempty"`
+}
+
 type chatRow struct {
-	ID          int                    `json:"id"`
-	At          *time.Time             `json:"at,omitempty"`
-	Role        string                 `json:"role"`
-	Text        string                 `json:"text"`
-	By          string                 `json:"by,omitempty"`
-	Sender      string                 `json:"sender,omitempty"`
-	SenderID    string                 `json:"sender_id,omitempty"`
-	MessageID   string                 `json:"message_id,omitempty"`
-	ReplyTo     string                 `json:"reply_to,omitempty"`
-	Attachments []providers.Attachment `json:"attachments,omitempty"`
+	ID          int                 `json:"id"`
+	At          *time.Time          `json:"at,omitempty"`
+	Role        string              `json:"role"`
+	Text        string              `json:"text"`
+	By          string              `json:"by,omitempty"`
+	Sender      string              `json:"sender,omitempty"`
+	SenderID    string              `json:"sender_id,omitempty"`
+	MessageID   string              `json:"message_id,omitempty"`
+	ReplyTo     string              `json:"reply_to,omitempty"`
+	Attachments []chatRowAttachment `json:"attachments,omitempty"`
 }
 
 type chatTranscript struct {
@@ -110,7 +116,9 @@ func (t *chatTranscript) scan(ctx context.Context, after int, visit func(chatRow
 				row.By = msg.Chat.By
 			}
 		}
-		row.Attachments = append(row.Attachments, msg.Attachments...)
+		for _, attachment := range msg.Attachments {
+			row.Attachments = append(row.Attachments, chatRowAttachment{Attachment: attachment})
+		}
 		for _, ref := range msg.Media {
 			if strings.HasPrefix(ref, "media://") {
 				found := false
@@ -118,13 +126,21 @@ func (t *chatTranscript) scan(ctx context.Context, after int, visit func(chatRow
 					found = found || item.Ref == ref
 				}
 				if !found {
-					row.Attachments = append(row.Attachments, providers.Attachment{Ref: ref})
+					row.Attachments = append(row.Attachments, chatRowAttachment{Attachment: providers.Attachment{Ref: ref}})
 				}
 			}
 		}
 		for i := range row.Attachments {
-			if strings.HasPrefix(row.Attachments[i].URL, "data:") {
-				row.Attachments[i].URL = ""
+			attachment := &row.Attachments[i]
+			if strings.HasPrefix(attachment.URL, "data:") {
+				attachment.URL = ""
+			}
+			if strings.HasPrefix(attachment.Ref, "media://") {
+				kind := attachment.Type
+				if kind == "" {
+					kind = "file"
+				}
+				attachment.Handle = fmt.Sprintf("%s#%d.%d", kind, row.ID, i)
 			}
 		}
 		if err := visit(row); err != nil {

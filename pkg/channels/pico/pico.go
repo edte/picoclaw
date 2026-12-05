@@ -283,6 +283,8 @@ func (c *PicoChannel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/ws", "/ws/":
 		c.handleWebSocket(w, r)
+	case "/send":
+		c.handleAttachmentSend(w, r)
 	default:
 		if strings.HasPrefix(path, "/media/") {
 			c.handleMediaDownload(w, r)
@@ -818,6 +820,9 @@ func (c *PicoChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessag
 		"attachments":     attachments,
 		"message_id":      msgID,
 	})
+	if msg.Context.ReplyToMessageID != "" {
+		outMsg.Payload["reply_to"] = msg.Context.ReplyToMessageID
+	}
 	if modelName := strings.TrimSpace(msg.Context.Raw[PayloadKeyModelName]); modelName != "" {
 		outMsg.Payload[PayloadKeyModelName] = modelName
 	}
@@ -881,7 +886,9 @@ func picoAllowsInlineDisplay(filename, contentType string) bool {
 		return false
 	}
 
-	return picoInferAttachmentType(filename, contentType) == "image"
+	return strings.HasPrefix(contentType, "image/") ||
+		strings.HasPrefix(contentType, "audio/") ||
+		strings.HasPrefix(contentType, "video/")
 }
 
 func (c *PicoChannel) handleMediaDownload(w http.ResponseWriter, r *http.Request) {
@@ -943,6 +950,7 @@ func (c *PicoChannel) handleMediaDownload(w http.ResponseWriter, r *http.Request
 		w.Header().Set("Content-Disposition", cd)
 	}
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, filename, info.ModTime(), file)
 }
 
@@ -1222,14 +1230,33 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 	if sessionID == "" {
 		sessionID = pc.sessionID
 	}
+	if !c.IsAllowedSender(picoUserSender()) {
+		return
+	}
+	c.receiveChatMessage(sessionID, msg.ID, pc.id, content, media, nil)
+}
 
+func picoUserSender() bus.SenderInfo {
+	const id = "pico-user"
+	return bus.SenderInfo{
+		Platform:    "pico",
+		PlatformID:  id,
+		CanonicalID: identity.BuildCanonicalID("pico", id),
+	}
+}
+
+func (c *PicoChannel) receiveChatMessage(
+	sessionID, messageID, connectionID, content string,
+	media []string,
+	attachments []map[string]any,
+) {
 	chatID := "pico:" + sessionID
-	senderID := "pico-user"
+	sender := picoUserSender()
 
 	metadata := map[string]string{
 		"platform":   "pico",
 		"session_id": sessionID,
-		"conn_id":    pc.id,
+		"conn_id":    connectionID,
 	}
 
 	logger.DebugCF("pico", "Received message", map[string]any{
@@ -1238,17 +1265,7 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		"media":      len(media),
 	})
 
-	sender := bus.SenderInfo{
-		Platform:    "pico",
-		PlatformID:  senderID,
-		CanonicalID: identity.BuildCanonicalID("pico", senderID),
-	}
-
-	if !c.IsAllowedSender(sender) {
-		return
-	}
-
-	userMsgID := strings.TrimSpace(msg.ID)
+	userMsgID := strings.TrimSpace(messageID)
 	if userMsgID == "" {
 		userMsgID = uuid.New().String()
 	}
@@ -1256,18 +1273,20 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		"message_id":      userMsgID,
 		PayloadKeyContent: content,
 	}
-	if len(media) > 0 {
+	if len(attachments) > 0 {
+		peerPayload["attachments"] = attachments
+	} else if len(media) > 0 {
 		peerPayload["media"] = media
 	}
 	userEcho := newMessage(TypeMessageUser, peerPayload)
 	userEcho.ID = userMsgID
-	c.broadcastToSessionPeers(sessionID, pc.id, userEcho)
+	c.broadcastToSessionPeers(sessionID, connectionID, userEcho)
 
 	inboundCtx := bus.InboundContext{
 		Channel:   "pico",
 		ChatID:    chatID,
 		ChatType:  "direct",
-		SenderID:  senderID,
+		SenderID:  sender.PlatformID,
 		MessageID: userMsgID,
 		Raw:       metadata,
 	}

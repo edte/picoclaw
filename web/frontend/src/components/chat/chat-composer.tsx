@@ -1,4 +1,10 @@
-import { IconArrowUp, IconPhotoPlus, IconX } from "@tabler/icons-react"
+import {
+  IconArrowUp,
+  IconFile,
+  IconLoader2,
+  IconPaperclip,
+  IconX,
+} from "@tabler/icons-react"
 import {
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
@@ -11,8 +17,9 @@ import TextareaAutosize from "react-textarea-autosize"
 
 import { ContextUsageRing } from "@/components/chat/context-usage-ring"
 import { Button } from "@/components/ui/button"
+import type { DraftAttachment } from "@/features/chat/attachment-input"
 import { cn } from "@/lib/utils"
-import type { ChatAttachment, ContextUsage } from "@/store/chat"
+import type { ContextUsage } from "@/store/chat"
 
 export type ChatInputDisabledReason =
   | "gatewayUnknown"
@@ -28,9 +35,9 @@ export type ChatInputDisabledReason =
 
 interface ChatComposerProps {
   input: string
-  attachments: ChatAttachment[]
+  attachments: DraftAttachment[]
   onInputChange: (value: string) => void
-  onAddImages: () => void
+  onAddAttachments: () => void
   onPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void
   onDragEnter: (event: ReactDragEvent<HTMLDivElement>) => void
   onDragLeave: (event: ReactDragEvent<HTMLDivElement>) => void
@@ -41,6 +48,7 @@ interface ChatComposerProps {
   onContextDetail?: () => void
   inputDisabledReason: ChatInputDisabledReason | null
   canSend: boolean
+  isSending: boolean
   isDragActive: boolean
   contextUsage?: ContextUsage
   modelControl?: ReactNode
@@ -50,7 +58,7 @@ export function ChatComposer({
   input,
   attachments,
   onInputChange,
-  onAddImages,
+  onAddAttachments,
   onPaste,
   onDragEnter,
   onDragLeave,
@@ -61,6 +69,7 @@ export function ChatComposer({
   onContextDetail,
   inputDisabledReason,
   canSend,
+  isSending,
   isDragActive,
   contextUsage,
   modelControl,
@@ -111,7 +120,7 @@ export function ChatComposer({
           {isDragActive && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-violet-400/70 bg-violet-500/10">
               <div className="bg-background/95 text-foreground rounded-full px-4 py-2 text-sm font-medium shadow-sm">
-                {t("chat.dropImagesActive")}
+                {t("chat.dropAttachments")}
               </div>
             </div>
           )}
@@ -120,20 +129,31 @@ export function ChatComposer({
             <div className="mb-3 flex flex-wrap gap-2 px-2">
               {attachments.map((attachment, index) => (
                 <div
-                  key={`${attachment.url}-${index}`}
+                  key={`${attachment.file.name}-${index}`}
                   className="bg-background relative h-20 w-20 overflow-hidden rounded-xl border"
+                  title={attachment.file.name}
                 >
-                  <img
-                    src={attachment.url}
-                    alt={attachment.filename || t("chat.uploadedImage")}
-                    className="h-full w-full object-cover"
-                  />
+                  {attachment.previewUrl ? (
+                    <img
+                      src={attachment.previewUrl}
+                      alt={attachment.file.name || t("chat.uploadedImage")}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-1 px-2">
+                      <IconFile className="size-5" />
+                      <span className="w-full truncate text-center text-xs">
+                        {attachment.file.name}
+                      </span>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => onRemoveAttachment(index)}
                     className="bg-background/85 text-foreground absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition hover:bg-white"
-                    aria-label={t("chat.removeImage")}
-                    title={t("chat.removeImage")}
+                    disabled={isSending}
+                    aria-label={t("chat.removeAttachment")}
+                    title={t("chat.removeAttachment")}
                   >
                     <IconX className="h-3.5 w-3.5" />
                   </button>
@@ -172,12 +192,12 @@ export function ChatComposer({
                 variant="ghost"
                 size="icon"
                 className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
-                onClick={onAddImages}
-                disabled={!canInput}
-                aria-label={t("chat.attachImage")}
-                title={t("chat.attachImage")}
+                onClick={onAddAttachments}
+                disabled={!canInput || isSending}
+                aria-label={t("chat.attachFile")}
+                title={t("chat.attachFile")}
               >
-                <IconPhotoPlus className="size-4" />
+                <IconPaperclip className="size-4" />
               </Button>
             </div>
 
@@ -197,9 +217,14 @@ export function ChatComposer({
                     className="size-8 rounded-full bg-violet-500 text-white transition-transform hover:bg-violet-600 active:scale-95"
                     onClick={onSend}
                     disabled={!canSend}
+                    aria-busy={isSending}
                     aria-label={t("chat.sendMessage")}
                   >
-                    <IconArrowUp className="size-4" />
+                    {isSending ? (
+                      <IconLoader2 className="size-4 animate-spin" />
+                    ) : (
+                      <IconArrowUp className="size-4" />
+                    )}
                   </Button>
                 </span>
               ) : null}

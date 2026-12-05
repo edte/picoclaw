@@ -635,15 +635,19 @@ func scanSessionFile(
 }
 
 func renderHistoryMessage(msg providers.Message, includeTools bool) (text, role string, ok bool) {
+	if !includeTools && (msg.Role == "user" || msg.Role == "assistant") {
+		for _, attachment := range msg.Attachments {
+			if name := strings.TrimSpace(attachment.Filename); name != "" {
+				msg.Content += "\n[附件: " + name + "]"
+			}
+		}
+	}
 	switch msg.Role {
 	case "user":
 		if includeTools {
 			return "", "", false
 		}
 		content := strings.TrimSpace(msg.Content)
-		if content == "" {
-			return "", "", false
-		}
 		// Strip legacy voice rule suffix if present in historical logs.
 		if idx := strings.Index(content, "\n[语音规则]\n"); idx >= 0 {
 			content = strings.TrimSpace(content[:idx])

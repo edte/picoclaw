@@ -2076,6 +2076,11 @@ func (m *Manager) sendMessage(ctx context.Context, msg bus.OutboundMessage, requ
 // retries are exhausted), which preserves ordering when later agent behavior
 // depends on actual media delivery.
 func (m *Manager) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) error {
+	_, err := m.SendMediaWithIDs(ctx, msg)
+	return err
+}
+
+func (m *Manager) SendMediaWithIDs(ctx context.Context, msg bus.OutboundMediaMessage) ([]string, error) {
 	msg = bus.NormalizeOutboundMediaMessage(msg)
 	channelName := outboundMediaChannel(msg)
 
@@ -2085,14 +2090,13 @@ func (m *Manager) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage) e
 	m.mu.RUnlock()
 
 	if !exists {
-		return fmt.Errorf("channel %s not found", channelName)
+		return nil, fmt.Errorf("channel %s not found", channelName)
 	}
 	if !wExists || w == nil {
-		return fmt.Errorf("channel %s has no active worker", channelName)
+		return nil, fmt.Errorf("channel %s has no active worker", channelName)
 	}
 
-	_, err := m.sendMediaWithRetry(ctx, channelName, w, msg)
-	return err
+	return m.sendMediaWithRetry(ctx, channelName, w, msg)
 }
 
 func (m *Manager) SendToChannel(ctx context.Context, channelName, chatID, content string) error {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/messageutil"
@@ -707,6 +709,9 @@ func sessionAttachmentURL(attachment providers.Attachment) (string, bool) {
 	ref := strings.TrimSpace(attachment.Ref)
 	if ref == "" {
 		return "", false
+	}
+	if media.IsChatFile(ref) {
+		return "/pico/media/" + url.PathEscape(strings.TrimPrefix(ref, "media://")), true
 	}
 	if strings.HasPrefix(ref, "media://") {
 		// Persisted session history must only expose durable attachment locations.

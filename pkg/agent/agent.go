@@ -197,10 +197,11 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 				// Another turn is already active (or reserved) for this session — enqueue
 				if err := al.enqueueSteeringMessage(sessionKey, agentID, providers.Message{
-					Role:    "user",
-					Content: msg.Content,
-					Media:   append([]string(nil), msg.Media...),
-					Chat:    chatMessageMetadata(&msg.Context, msg.Sender.DisplayName),
+					Role:        "user",
+					Content:     msg.Content,
+					Media:       append([]string(nil), msg.Media...),
+					Chat:        chatMessageMetadata(&msg.Context, msg.Sender.DisplayName),
+					Attachments: chatAttachmentMetadata(al.mediaStore, msg.Media),
 				}); err != nil {
 					logger.WarnCF("agent", "Failed to enqueue steering message",
 						map[string]any{
