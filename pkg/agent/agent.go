@@ -548,17 +548,20 @@ func (al *AgentLoop) runAgentLoop(
 	}
 
 	// Record last channel for heartbeat notifications (skip internal channels and cli)
+	// Run asynchronously so slow storage never delays the turn start.
 	if opts.Dispatch.Channel() != "" &&
 		opts.Dispatch.ChatID() != "" &&
 		!constants.IsInternalChannel(opts.Dispatch.Channel()) {
 		channelKey := fmt.Sprintf("%s:%s", opts.Dispatch.Channel(), opts.Dispatch.ChatID())
-		if recordErr := al.RecordLastChannel(channelKey); recordErr != nil {
-			logger.WarnCF(
-				"agent",
-				"Failed to record last channel",
-				map[string]any{"error": recordErr.Error()},
-			)
-		}
+		go func() {
+			if recordErr := al.RecordLastChannel(channelKey); recordErr != nil {
+				logger.WarnCF(
+					"agent",
+					"Failed to record last channel",
+					map[string]any{"error": recordErr.Error()},
+				)
+			}
+		}()
 	}
 
 	ensureSessionMetadata(
