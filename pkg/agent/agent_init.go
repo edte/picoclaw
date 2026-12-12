@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/modelstats"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/skills"
 	"github.com/sipeed/picoclaw/pkg/state"
@@ -173,9 +175,12 @@ func registerSharedTools(
 		if evolveURL := strings.TrimSpace(os.Getenv("PICOCLAW_EVOLVE_URL")); evolveURL != "" {
 			agent.Tools.Register(tools.NewSelfEvolveTool(evolveURL))
 		}
-		if apiBase, apiKey, ok := resolveDeepSeekBalanceConfig(cfg); ok {
-			agent.Tools.Register(tools.NewDeepSeekBalanceTool(apiBase, apiKey))
+		statsPath := filepath.Join(config.GetHome(), "model_stats.json")
+		if strings.TrimSpace(agent.Workspace) != "" {
+			statsPath = filepath.Join(filepath.Dir(agent.Workspace), "model_stats.json")
 		}
+		modelstats.InitDefault(statsPath)
+		agent.Tools.Register(tools.NewModelTool(cfg))
 		if strings.TrimSpace(agent.Workspace) != "" {
 			agent.Tools.Register(tools.NewHistoryTool(agent.Workspace))
 			agent.Tools.Register(tools.NewHelpTool(agent.Workspace))
@@ -479,25 +484,4 @@ func registerSharedTools(
 
 		warnOnUnknownAgentToolDeclarations(agentID, agent.Workspace, agent.Definition, agent.Tools)
 	}
-}
-
-func resolveDeepSeekBalanceConfig(cfg *config.Config) (apiBase, apiKey string, ok bool) {
-	if cfg == nil {
-		return "", "", false
-	}
-	for _, m := range cfg.ModelList {
-		if m == nil {
-			continue
-		}
-		key := strings.TrimSpace(m.APIKey())
-		if key == "" {
-			continue
-		}
-		if strings.Contains(strings.ToLower(m.Model), "deepseek") ||
-			strings.Contains(strings.ToLower(m.Provider), "deepseek") ||
-			strings.Contains(strings.ToLower(m.APIBase), "deepseek.com") {
-			return m.APIBase, key, true
-		}
-	}
-	return "", "", false
 }

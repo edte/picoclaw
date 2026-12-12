@@ -15,6 +15,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/constants"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/modelstats"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -213,7 +214,18 @@ func (p *Pipeline) CallLLM(
 				callCtx, callCancel = context.WithTimeout(ctx, 12*time.Second)
 				defer callCancel()
 			}
-			return candidateProvider.Chat(callCtx, messagesForCall, toolDefsForCall, candidate.Model, callOpts)
+			startAt := time.Now()
+			resp, callErr := candidateProvider.Chat(callCtx, messagesForCall, toolDefsForCall, candidate.Model, callOpts)
+			statModelName := candidate.Model
+			if candidateCfg != nil && strings.TrimSpace(candidateCfg.ModelName) != "" {
+				statModelName = candidateCfg.ModelName
+			}
+			var usage *providers.UsageInfo
+			if resp != nil {
+				usage = resp.Usage
+			}
+			modelstats.Default().Record(statModelName, candidate.Provider, time.Since(startAt), usage, callErr)
+			return resp, callErr
 		}
 
 		if len(exec.activeCandidates) > 1 && p.Fallback != nil {
@@ -266,7 +278,18 @@ func (p *Pipeline) CallLLM(
 			}
 			return fbResult.Response, nil
 		}
-		return exec.activeProvider.Chat(providerCtx, messagesForCall, toolDefsForCall, exec.llmModel, exec.llmOpts)
+		startAt := time.Now()
+		resp, callErr := exec.activeProvider.Chat(providerCtx, messagesForCall, toolDefsForCall, exec.llmModel, exec.llmOpts)
+		statModelName := exec.llmModelName
+		if strings.TrimSpace(statModelName) == "" {
+			statModelName = exec.llmModel
+		}
+		var usage *providers.UsageInfo
+		if resp != nil {
+			usage = resp.Usage
+		}
+		modelstats.Default().Record(statModelName, p.Cfg.Agents.Defaults.Provider, time.Since(startAt), usage, callErr)
+		return resp, callErr
 	}
 
 	// Retry loop
@@ -573,6 +596,10 @@ func (p *Pipeline) CallLLM(
 		llmResponseFields["prompt_tokens"] = exec.response.Usage.PromptTokens
 		llmResponseFields["completion_tokens"] = exec.response.Usage.CompletionTokens
 		llmResponseFields["total_tokens"] = exec.response.Usage.TotalTokens
+		llmResponseFields["cache_hit_tokens"] = exec.response.Usage.EffectiveCacheHitTokens()
+		if exec.response.Usage.PromptCacheMissTokens > 0 {
+			llmResponseFields["cache_miss_tokens"] = exec.response.Usage.PromptCacheMissTokens
+		}
 	}
 	logger.DebugCF("agent", "LLM response", llmResponseFields)
 

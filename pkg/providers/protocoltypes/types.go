@@ -50,9 +50,24 @@ type ReasoningDetail struct {
 }
 
 type UsageInfo struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptTokens          int `json:"prompt_tokens"`
+	CompletionTokens      int `json:"completion_tokens"`
+	TotalTokens           int `json:"total_tokens"`
+	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens,omitempty"`
+	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens,omitempty"`
+	CachedTokens          int `json:"cached_tokens,omitempty"`
+}
+
+// EffectiveCacheHitTokens returns the number of prompt tokens served from cache,
+// preferring DeepSeek's prompt_cache_hit_tokens and falling back to OpenAI's cached_tokens.
+func (u *UsageInfo) EffectiveCacheHitTokens() int {
+	if u == nil {
+		return 0
+	}
+	if u.PromptCacheHitTokens > 0 {
+		return u.PromptCacheHitTokens
+	}
+	return u.CachedTokens
 }
 
 // CacheControl marks a content block for LLM-side prefix caching.

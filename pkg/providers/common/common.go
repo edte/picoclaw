@@ -255,7 +255,7 @@ func ParseResponse(body io.Reader) (*LLMResponse, error) {
 			} `json:"message"`
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
-		Usage *UsageInfo `json:"usage"`
+		Usage *RawUsage `json:"usage"`
 	}
 
 	if err := json.NewDecoder(body).Decode(&apiResponse); err != nil {
@@ -322,7 +322,7 @@ func ParseResponse(body io.Reader) (*LLMResponse, error) {
 		ReasoningDetails: choice.Message.ReasoningDetails,
 		ToolCalls:        toolCalls,
 		FinishReason:     normalizeFinishReason(choice.FinishReason),
-		Usage:            apiResponse.Usage,
+		Usage:            apiResponse.Usage.ToUsageInfo(),
 	}, nil
 }
 
@@ -522,5 +522,38 @@ func AsFloat(v any) (float64, bool) {
 		return float64(val), true
 	default:
 		return 0, false
+	}
+}
+
+// RawUsage captures OpenAI-compatible usage payloads including DeepSeek cache
+// counters and OpenAI prompt_tokens_details.cached_tokens.
+type RawUsage struct {
+	PromptTokens          int `json:"prompt_tokens"`
+	CompletionTokens      int `json:"completion_tokens"`
+	TotalTokens           int `json:"total_tokens"`
+	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens,omitempty"`
+	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens,omitempty"`
+	CachedTokens          int `json:"cached_tokens,omitempty"`
+	PromptTokensDetails   *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details,omitempty"`
+}
+
+// ToUsageInfo normalizes RawUsage into protocoltypes.UsageInfo.
+func (r *RawUsage) ToUsageInfo() *UsageInfo {
+	if r == nil {
+		return nil
+	}
+	cached := r.CachedTokens
+	if cached == 0 && r.PromptTokensDetails != nil {
+		cached = r.PromptTokensDetails.CachedTokens
+	}
+	return &UsageInfo{
+		PromptTokens:          r.PromptTokens,
+		CompletionTokens:      r.CompletionTokens,
+		TotalTokens:           r.TotalTokens,
+		PromptCacheHitTokens:  r.PromptCacheHitTokens,
+		PromptCacheMissTokens: r.PromptCacheMissTokens,
+		CachedTokens:          cached,
 	}
 }

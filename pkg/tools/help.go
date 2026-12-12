@@ -41,7 +41,7 @@ func NewHelpTool(workspace string) *HelpTool {
 
 ## 严格隔离的密钥文件（禁止工具读写）
 - .security.yml、auth.json、mijia/auth.json、open-xiaoai-bridge/app/config.py、secrets.key、id_ed25519 等密钥文件受系统保护，工具无法直接访问。
-- 查 DeepSeek 余额请直接调用 deepseek_balance 工具；米家操作请直接调用 mijia 工具。
+- 查模型状态、缓存命中率或 DeepSeek 余额请直接调用 model 工具（Shell 中可用 alice model deepseek）；米家操作请直接调用 mijia 工具。
 
 ## 源码仓库与全自动自进化流程
 - picoclaw 源码：https://github.com/edte/picoclaw.git（工作分支 alice-settings，非上游 main）；路由器源码目录 /opt/src/picoclaw。

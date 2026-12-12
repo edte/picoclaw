@@ -154,6 +154,9 @@ func RunToolCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			printToolCLIHelp(stdout, name, tool)
 			return 0
 		}
+		if name == ModelToolName && len(rest) == 1 && !strings.HasPrefix(rest[0], "-") {
+			rest = []string{"--target", rest[0]}
+		}
 		values, err = parseToolCLIOptions(rest, tool.Parameters, stdin)
 	}
 	if err != nil {

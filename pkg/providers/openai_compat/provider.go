@@ -336,8 +336,12 @@ func (p *Provider) SetProviderName(providerName string) {
 	p.providerName = strings.ToLower(strings.TrimSpace(providerName))
 }
 
-func (p *Provider) SupportsThinking() bool {
+func (p *Provider) isDeepSeek() bool {
 	return strings.EqualFold(strings.TrimSpace(p.providerName), "deepseek") || isDeepSeekHost(p.apiBase)
+}
+
+func (p *Provider) SupportsThinking() bool {
+	return p.isDeepSeek()
 }
 
 func (p *Provider) prepareMessagesForRequest(messages []Message) []Message {
@@ -540,6 +544,11 @@ func (p *Provider) ChatStreamEvents(
 
 	requestBody := p.buildRequestBody(messages, tools, model, options)
 	requestBody["stream"] = true
+	if p.isDeepSeek() {
+		if _, exists := requestBody["stream_options"]; !exists {
+			requestBody["stream_options"] = map[string]any{"include_usage": true}
+		}
+	}
 
 	jsonData, err := json.Marshal(requestBody)
 	if err != nil {
@@ -658,7 +667,7 @@ func parseStreamResponse(
 				} `json:"delta"`
 				FinishReason *string `json:"finish_reason"`
 			} `json:"choices"`
-			Usage *UsageInfo `json:"usage"`
+			Usage *common.RawUsage `json:"usage"`
 		}
 
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
@@ -666,7 +675,7 @@ func parseStreamResponse(
 		}
 
 		if chunk.Usage != nil {
-			usage = chunk.Usage
+			usage = chunk.Usage.ToUsageInfo()
 		}
 
 		if len(chunk.Choices) == 0 {
