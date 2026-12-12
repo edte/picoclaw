@@ -149,6 +149,20 @@ func TestHelpTool_Manuals(t *testing.T) {
 	if !unknownRes.IsError {
 		t.Fatalf("expected error for unknown topic")
 	}
+
+	ws := t.TempDir()
+	archDir := filepath.Join(ws, "docs")
+	if err := os.MkdirAll(archDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(archDir, "router-context.md"), []byte("# Router Arch\nport 18790"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archTool := NewHelpTool(ws)
+	archRes := archTool.Execute(context.Background(), map[string]any{"topic": "arch"})
+	if archRes.IsError || !strings.Contains(archRes.ForLLM, "port 18790") {
+		t.Fatalf("unexpected arch manual: %s", archRes.ForLLM)
+	}
 }
 
 func TestHistoryTool_FiltersBySender(t *testing.T) {

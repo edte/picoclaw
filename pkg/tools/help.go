@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -13,7 +15,8 @@ const HelpToolName = "help"
 // don't bloat every casual voice or chat turn's system prompt (inspired by
 // HCHogan/max's manuals-on-demand design).
 type HelpTool struct {
-	manuals map[string]string
+	workspace string
+	manuals   map[string]string
 }
 
 func NewHelpTool(workspace string) *HelpTool {
@@ -91,7 +94,10 @@ func NewHelpTool(workspace string) *HelpTool {
 - 默认只查对话原话；需要翻找之前工具/命令输出时才传 include_tools=true。`, ws, ws, ws),
 	}
 
-	return &HelpTool{manuals: manuals}
+	return &HelpTool{
+		workspace: ws,
+		manuals:   manuals,
+	}
 }
 
 func (t *HelpTool) Name() string {
@@ -99,7 +105,7 @@ func (t *HelpTool) Name() string {
 }
 
 func (t *HelpTool) Description() string {
-	return "Read an on-demand manual: units, agent, browser, self_ops, mijia, cron, or memory. Use topic=list to list topics."
+	return "Read an on-demand manual: arch (router & system architecture), units, agent, browser, self_ops, mijia, cron, or memory. Use topic=list to list topics."
 }
 
 func (t *HelpTool) Parameters() map[string]any {
@@ -108,7 +114,7 @@ func (t *HelpTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"topic": map[string]any{
 				"type":        "string",
-				"enum":        []string{"list", "self_ops", "mijia", "cron", "memory", "units", "agent", "browser"},
+				"enum":        []string{"list", "arch", "self_ops", "mijia", "cron", "memory", "units", "agent", "browser"},
 				"description": "Manual topic to read (or 'list' to list all topics).",
 			},
 		},
@@ -120,7 +126,15 @@ func (t *HelpTool) Execute(_ context.Context, args map[string]any) *ToolResult {
 	topic, _ := args["topic"].(string)
 	topic = strings.ToLower(strings.TrimSpace(topic))
 	if topic == "" || topic == "list" {
-		return NewToolResult("常驻任务 units、后台代理 agent、浏览器 browser、路由器管理 self_ops、米家 mijia、定时提醒 cron、长期记忆 memory")
+		return NewToolResult("系统架构 arch、常驻任务 units、后台代理 agent、浏览器 browser、路由器管理 self_ops、米家 mijia、定时提醒 cron、长期记忆 memory")
+	}
+	if topic == "arch" {
+		archPath := filepath.Join(t.workspace, "docs", "router-context.md")
+		data, err := os.ReadFile(archPath)
+		if err == nil && strings.TrimSpace(string(data)) != "" {
+			return NewToolResult(string(data))
+		}
+		return ErrorResult(fmt.Sprintf("architecture doc not found at %s (see self_ops for basic paths)", archPath))
 	}
 	body, ok := t.manuals[topic]
 	if !ok {
