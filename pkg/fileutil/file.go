@@ -49,7 +49,19 @@ import (
 //
 //	// Public readable file
 //	err := utils.WriteFileAtomic("public.txt", data, 0o644)
+// WriteFileAtomic writes data to a file atomically using temp file + fsync + rename.
+// Ensures either the complete new file exists or the original file remains untouched.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomic(path, data, perm, true)
+}
+
+// WriteFileAtomicNoSync writes data atomically via temp file + rename without
+// calling fsync, avoiding multi-second stalls on slow flash storage in hot paths.
+func WriteFileAtomicNoSync(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomic(path, data, perm, false)
+}
+
+func writeFileAtomic(path string, data []byte, perm os.FileMode, syncDisk bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
@@ -82,11 +94,13 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("failed to write temp file: %w", err)
 	}
 
-	// CRITICAL: Force sync to storage medium before any other operations.
-	// This ensures data is physically written to disk, not just cached.
-	// Essential for SD cards, eMMC, and other flash storage on edge devices.
-	if err := tmpFile.Sync(); err != nil {
-		return fmt.Errorf("failed to sync temp file: %w", err)
+	if syncDisk {
+		// CRITICAL: Force sync to storage medium before any other operations.
+		// This ensures data is physically written to disk, not just cached.
+		// Essential for SD cards, eMMC, and other flash storage on edge devices.
+		if err := tmpFile.Sync(); err != nil {
+			return fmt.Errorf("failed to sync temp file: %w", err)
+		}
 	}
 
 	// Set file permissions before closing
@@ -106,11 +120,13 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("failed to rename temp file: %w", err)
 	}
 
-	// Sync directory to ensure rename is durable
-	// This prevents the renamed file from disappearing after a crash
-	if dirFile, err := os.Open(dir); err == nil {
-		_ = dirFile.Sync()
-		_ = dirFile.Close()
+	if syncDisk {
+		// Sync directory to ensure rename is durable
+		// This prevents the renamed file from disappearing after a crash
+		if dirFile, err := os.Open(dir); err == nil {
+			_ = dirFile.Sync()
+			_ = dirFile.Close()
+		}
 	}
 
 	// Success: skip cleanup (file was renamed, no temp to remove)

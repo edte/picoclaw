@@ -156,7 +156,7 @@ func (s *JSONLStore) writeMeta(key string, meta SessionMeta) error {
 	if err != nil {
 		return fmt.Errorf("memory: encode meta: %w", err)
 	}
-	return fileutil.WriteFileAtomic(s.metaPath(key), data, 0o644)
+	return fileutil.WriteFileAtomicNoSync(s.metaPath(key), data, 0o644)
 }
 
 func cloneRawJSON(data json.RawMessage) json.RawMessage {
@@ -681,14 +681,6 @@ func (s *JSONLStore) addMsg(sessionKey string, msg providers.Message) error {
 	if writeErr != nil {
 		f.Close()
 		return fmt.Errorf("memory: append message: %w", writeErr)
-	}
-	// Flush to physical storage before closing. This matches the
-	// durability guarantee of writeMeta and rewriteJSONL (which use
-	// WriteFileAtomic with fsync). Without Sync, a power loss could
-	// leave the append in the kernel page cache only — lost on reboot.
-	if syncErr := f.Sync(); syncErr != nil {
-		f.Close()
-		return fmt.Errorf("memory: sync jsonl: %w", syncErr)
 	}
 	if closeErr := f.Close(); closeErr != nil {
 		return fmt.Errorf("memory: close jsonl: %w", closeErr)
