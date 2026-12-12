@@ -429,7 +429,9 @@ func buildGeminiThinkingConfig(model string, options map[string]any) map[string]
 
 func geminiModelSupportsThinkingConfig(model string) bool {
 	lowerModel := strings.ToLower(strings.TrimSpace(model))
-	return strings.Contains(lowerModel, "gemini-3") || isGemini25Model(lowerModel)
+	return strings.Contains(lowerModel, "gemini-4") ||
+		strings.Contains(lowerModel, "gemini-3") ||
+		isGemini25Model(lowerModel)
 }
 
 func isGemini25Model(model string) bool {
