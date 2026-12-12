@@ -116,29 +116,37 @@ func (c *QQChannel) Start(ctx context.Context) error {
 		AppID:     c.config.AppID,
 		AppSecret: c.config.AppSecret.String(),
 	}
-	c.tokenSource = token.NewQQBotTokenSource(credentials)
 
-	// create child context
-	c.ctx, c.cancel = context.WithCancel(ctx)
-
-	// start auto-refresh token goroutine
-	if err := token.StartRefreshAccessToken(c.ctx, c.tokenSource); err != nil {
-		return fmt.Errorf("failed to start token refresh: %w", err)
-	}
-
-	// initialize OpenAPI client
-	c.api = botgo.NewOpenAPI(c.config.AppID, c.tokenSource).WithTimeout(5 * time.Second)
-
-	// register event handlers
-	intent := event.RegisterHandlers(
-		c.handleC2CMessage(),
-		c.handleGroupATMessage(),
+	var (
+		intent = event.RegisterHandlers(
+			c.handleC2CMessage(),
+			c.handleGroupATMessage(),
+		)
+		wsInfo *dto.WebsocketAP
 	)
 
-	// get WebSocket endpoint
-	wsInfo, err := c.api.WS(c.ctx, nil, "")
+	err := retryStartWithBackoff(ctx, 5, time.Second, func(attempt int) error {
+		attemptCtx, attemptCancel := context.WithCancel(ctx)
+		ts := token.NewQQBotTokenSource(credentials)
+		if err := token.StartRefreshAccessToken(attemptCtx, ts); err != nil {
+			attemptCancel()
+			return fmt.Errorf("failed to start token refresh: %w", err)
+		}
+		api := botgo.NewOpenAPI(c.config.AppID, ts).WithTimeout(5 * time.Second)
+		info, err := api.WS(attemptCtx, nil, "")
+		if err != nil {
+			attemptCancel()
+			return fmt.Errorf("failed to get websocket info: %w", err)
+		}
+		c.ctx = attemptCtx
+		c.cancel = attemptCancel
+		c.tokenSource = ts
+		c.api = api
+		wsInfo = info
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("failed to get websocket info: %w", err)
+		return err
 	}
 
 	logger.InfoCF("qq", "Got WebSocket info", map[string]any{
@@ -171,6 +179,47 @@ func (c *QQChannel) Start(ctx context.Context) error {
 	logger.InfoC("qq", "QQ bot started successfully")
 
 	return nil
+}
+
+func retryStartWithBackoff(
+	ctx context.Context,
+	maxAttempts int,
+	initialDelay time.Duration,
+	fn func(attempt int) error,
+) error {
+	if maxAttempts <= 0 {
+		maxAttempts = 1
+	}
+	delay := initialDelay
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := fn(attempt); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		if attempt == maxAttempts {
+			break
+		}
+		logger.WarnCF("qq", "QQ bot start attempt failed, retrying", map[string]any{
+			"attempt":      attempt,
+			"max_attempts": maxAttempts,
+			"retry_in":     delay.String(),
+			"error":        lastErr.Error(),
+		})
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		delay *= 2
+	}
+	return lastErr
 }
 
 func (c *QQChannel) Stop(ctx context.Context) error {
