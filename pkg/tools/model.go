@@ -50,6 +50,10 @@ func (t *ModelTool) Parameters() map[string]any {
 				"type":        "string",
 				"description": "Optional target model or provider filter: 'all' (default), 'deepseek', 'codex', or a configured model_name.",
 			},
+			"verbose": map[string]any{
+				"type":        "boolean",
+				"description": "Return full JSON payload instead of concise summary (default false).",
+			},
 		},
 	}
 }
@@ -200,11 +204,136 @@ func (t *ModelTool) Execute(ctx context.Context, args map[string]any) *ToolResul
 		return ErrorResult(fmt.Sprintf("No configured model matched target %q", target))
 	}
 
-	out, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		return ErrorResult(fmt.Sprintf("Failed to encode model report: %v", err))
+	verbose, _ := args["verbose"].(bool)
+	if verbose {
+		out, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			return ErrorResult(fmt.Sprintf("Failed to encode model report: %v", err))
+		}
+		return NewToolResult(string(out))
 	}
-	return NewToolResult(string(out))
+	return NewToolResult(formatCompactModelReport(report))
+}
+
+func formatCompactModelReport(r modelReport) string {
+	var sb strings.Builder
+	isAll := strings.EqualFold(r.Target, "all")
+	if isAll && r.DefaultModel != "" {
+		sb.WriteString("default=")
+		sb.WriteString(r.DefaultModel)
+		if len(r.Fallbacks) > 0 {
+			sb.WriteString(" fallbacks=")
+			sb.WriteString(strings.Join(r.Fallbacks, ","))
+		}
+		sb.WriteByte('\n')
+	}
+
+	for _, m := range r.Models {
+		if isAll {
+			sb.WriteString("- ")
+		}
+		sb.WriteString(m.ModelName)
+		if m.IsDefault {
+			sb.WriteString(" (default)")
+		} else if m.IsFallback {
+			sb.WriteString(" (fallback)")
+		}
+		sb.WriteString(": ")
+		if m.Stats != nil {
+			fmt.Fprintf(&sb, "req=%d fail=%d avg=%dms cache_hit=%.2f%%",
+				m.Stats.Requests, m.Stats.Failures, m.Stats.AvgLatencyMs, m.Stats.CacheHitRatePct)
+			if !isAll {
+				fmt.Fprintf(&sb, " (hit=%d miss=%d)", m.Stats.CacheHitTokens, m.Stats.CacheMissTokens)
+			}
+			if m.Stats.LastError != "" {
+				fmt.Fprintf(&sb, " last_err=%q", m.Stats.LastError)
+			}
+		} else {
+			sb.WriteString("req=0")
+		}
+		if isAll && r.DeepSeekBalance != nil && isDeepSeekName(m.ModelName, m.Model, m.Provider) {
+			sb.WriteByte(' ')
+			sb.WriteString(formatBalanceInline(r.DeepSeekBalance))
+		}
+		if isAll && r.CodexOAuth != nil && isCodexName(m.ModelName, m.Model, m.Provider) {
+			sb.WriteByte(' ')
+			sb.WriteString(formatOAuthInline(r.CodexOAuth))
+		}
+		sb.WriteByte('\n')
+	}
+
+	if !isAll || len(r.Models) == 0 {
+		if r.DeepSeekBalance != nil {
+			sb.WriteString("balance: ")
+			sb.WriteString(formatBalanceDetail(r.DeepSeekBalance))
+			sb.WriteByte('\n')
+		}
+		if r.CodexOAuth != nil {
+			sb.WriteString("oauth: ")
+			sb.WriteString(formatOAuthInline(r.CodexOAuth))
+			sb.WriteByte('\n')
+		}
+	}
+
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func isDeepSeekName(modelName, model, provider string) bool {
+	s := strings.ToLower(modelName + " " + model + " " + provider)
+	return strings.Contains(s, "deepseek")
+}
+
+func isCodexName(modelName, model, provider string) bool {
+	s := strings.ToLower(modelName + " " + model + " " + provider)
+	return strings.Contains(s, "codex") || strings.Contains(s, "openai/") || strings.Contains(s, "gpt-")
+}
+
+func formatBalanceInline(b *deepSeekBalanceState) string {
+	if b == nil {
+		return ""
+	}
+	if b.Error != "" {
+		return "balance_err=" + b.Error
+	}
+	if len(b.BalanceInfos) > 0 {
+		info := b.BalanceInfos[0]
+		return fmt.Sprintf("balance=%v %v", info["total_balance"], info["currency"])
+	}
+	return fmt.Sprintf("available=%t", b.IsAvailable)
+}
+
+func formatBalanceDetail(b *deepSeekBalanceState) string {
+	if b == nil {
+		return ""
+	}
+	if b.Error != "" {
+		return "error: " + b.Error
+	}
+	if len(b.BalanceInfos) == 0 {
+		return fmt.Sprintf("available=%t", b.IsAvailable)
+	}
+	var parts []string
+	for _, info := range b.BalanceInfos {
+		parts = append(parts, fmt.Sprintf("%v %v (granted=%v topped_up=%v)",
+			info["total_balance"], info["currency"], info["granted_balance"], info["topped_up_balance"]))
+	}
+	return fmt.Sprintf("%s available=%t", strings.Join(parts, "; "), b.IsAvailable)
+}
+
+func formatOAuthInline(o *codexOAuthState) string {
+	if o == nil {
+		return ""
+	}
+	if o.Error != "" {
+		return "oauth=err(" + o.Error + ")"
+	}
+	if !o.LoggedIn {
+		return "oauth=logged_out"
+	}
+	if o.Expired {
+		return "oauth=expired"
+	}
+	return "oauth=ok"
 }
 
 func (t *ModelTool) queryDeepSeekBalance(ctx context.Context, apiBase, apiKey string) *deepSeekBalanceState {

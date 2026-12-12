@@ -56,6 +56,10 @@ func (t *SelfEvolveTool) Parameters() map[string]any {
 				"type":        "string",
 				"description": "Short commit summary describing the code change (used for deploy).",
 			},
+			"verbose": map[string]any{
+				"type":        "boolean",
+				"description": "Return full raw JSON instead of concise summary (default false).",
+			},
 		},
 		"required": []string{"action"},
 	}
@@ -64,10 +68,11 @@ func (t *SelfEvolveTool) Parameters() map[string]any {
 func (t *SelfEvolveTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
 	action, _ := args["action"].(string)
 	action = strings.ToLower(strings.TrimSpace(action))
+	verbose, _ := args["verbose"].(bool)
 
 	switch action {
 	case "status":
-		return t.callDaemon(ctx, http.MethodGet, "/status", nil)
+		return t.callDaemon(ctx, http.MethodGet, "/status", nil, action, verbose)
 	case "deploy":
 		target, _ := args["target"].(string)
 		target = strings.ToLower(strings.TrimSpace(target))
@@ -78,7 +83,7 @@ func (t *SelfEvolveTool) Execute(ctx context.Context, args map[string]any) *Tool
 		return t.callDaemon(ctx, http.MethodPost, "/deploy", map[string]any{
 			"target":  target,
 			"message": strings.TrimSpace(message),
-		})
+		}, action, verbose)
 	case "rollback":
 		target, _ := args["target"].(string)
 		target = strings.ToLower(strings.TrimSpace(target))
@@ -87,13 +92,13 @@ func (t *SelfEvolveTool) Execute(ctx context.Context, args map[string]any) *Tool
 		}
 		return t.callDaemon(ctx, http.MethodPost, "/rollback", map[string]any{
 			"target": target,
-		})
+		}, action, verbose)
 	default:
 		return ErrorResult(fmt.Sprintf("unsupported self_evolve action %q (want status, deploy, or rollback)", action))
 	}
 }
 
-func (t *SelfEvolveTool) callDaemon(ctx context.Context, method, path string, payload map[string]any) *ToolResult {
+func (t *SelfEvolveTool) callDaemon(ctx context.Context, method, path string, payload map[string]any, action string, verbose bool) *ToolResult {
 	endpoint := t.baseURL + path
 	var bodyReader io.Reader
 	if payload != nil {
@@ -137,5 +142,97 @@ func (t *SelfEvolveTool) callDaemon(ctx context.Context, method, path string, pa
 	if resp.StatusCode >= 400 {
 		return ErrorResult(fmt.Sprintf("alice-evolve returned HTTP %d: %s", resp.StatusCode, bodyText))
 	}
-	return NewToolResult(bodyText)
+	if verbose {
+		return NewToolResult(bodyText)
+	}
+	return NewToolResult(formatSelfEvolveSummary(action, respBytes, bodyText))
+}
+
+func formatSelfEvolveSummary(action string, raw []byte, fallback string) string {
+	if action == "status" {
+		var st struct {
+			Deploying bool `json:"deploying"`
+			Picoclaw  struct {
+				Branch       string   `json:"branch"`
+				Head         string   `json:"head"`
+				ChangedFiles []string `json:"changed_files"`
+				HasRollback  bool     `json:"has_rollback"`
+			} `json:"picoclaw"`
+			Oxbridge struct {
+				Branch       string   `json:"branch"`
+				Head         string   `json:"head"`
+				ChangedFiles []string `json:"changed_files"`
+				HasRollback  bool     `json:"has_rollback"`
+			} `json:"oxbridge"`
+			LastDeploy *struct {
+				Time      string `json:"time"`
+				Target    string `json:"target"`
+				Status    string `json:"status"`
+				Message   string `json:"message"`
+				CommitSHA string `json:"commit_sha"`
+				Detail    string `json:"detail"`
+			} `json:"last_deploy"`
+		}
+		if err := json.Unmarshal(raw, &st); err != nil {
+			return fallback
+		}
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "deploying=%t", st.Deploying)
+		if st.Picoclaw.Branch != "" || st.Picoclaw.Head != "" {
+			fmt.Fprintf(&sb, " picoclaw=%s@%s(changed=%d,rollback=%t)",
+				st.Picoclaw.Branch, shortSHA(st.Picoclaw.Head), len(st.Picoclaw.ChangedFiles), st.Picoclaw.HasRollback)
+		}
+		if st.Oxbridge.Branch != "" || st.Oxbridge.Head != "" {
+			fmt.Fprintf(&sb, " oxbridge=%s@%s(changed=%d,rollback=%t)",
+				st.Oxbridge.Branch, shortSHA(st.Oxbridge.Head), len(st.Oxbridge.ChangedFiles), st.Oxbridge.HasRollback)
+		}
+		if st.LastDeploy != nil {
+			fmt.Fprintf(&sb, "\nlast_deploy: %s target=%s time=%s", st.LastDeploy.Status, st.LastDeploy.Target, st.LastDeploy.Time)
+			if st.LastDeploy.CommitSHA != "" {
+				sb.WriteString(" commit=" + shortSHA(st.LastDeploy.CommitSHA))
+			}
+			if st.LastDeploy.Message != "" {
+				sb.WriteString(" msg=" + st.LastDeploy.Message)
+			}
+			if st.LastDeploy.Detail != "" {
+				sb.WriteString(" detail=" + st.LastDeploy.Detail)
+			}
+		}
+		return sb.String()
+	}
+
+	var rec struct {
+		Status     string `json:"status"`
+		Target     string `json:"target"`
+		CommitSHA  string `json:"commit_sha"`
+		DurationMs int64  `json:"duration_ms"`
+		Message    string `json:"message"`
+		Detail     string `json:"detail"`
+	}
+	if err := json.Unmarshal(raw, &rec); err != nil || rec.Status == "" {
+		return fallback
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%s: target=%s", rec.Status, rec.Target)
+	if rec.CommitSHA != "" {
+		sb.WriteString(" commit=" + shortSHA(rec.CommitSHA))
+	}
+	if rec.DurationMs > 0 {
+		fmt.Fprintf(&sb, " duration=%dms", rec.DurationMs)
+	}
+	if rec.Message != "" {
+		sb.WriteString(" msg=" + rec.Message)
+	}
+	if rec.Detail != "" {
+		sb.WriteString(" detail=" + rec.Detail)
+	}
+	return sb.String()
+}
+
+func shortSHA(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return s
 }

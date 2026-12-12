@@ -37,8 +37,12 @@ func TestSelfEvolveTool_StatusDeployAndRollback(t *testing.T) {
 	tool := NewSelfEvolveTool(srv.URL)
 
 	res := tool.Execute(context.Background(), map[string]any{"action": "status"})
-	if res.IsError || !strings.Contains(res.ForLLM, `"swap_active":true`) {
+	if res.IsError || !strings.Contains(res.ForLLM, "deploying=false") {
 		t.Fatalf("status failed: %+v", res)
+	}
+	resVerbose := tool.Execute(context.Background(), map[string]any{"action": "status", "verbose": true})
+	if resVerbose.IsError || !strings.Contains(resVerbose.ForLLM, `"swap_active":true`) {
+		t.Fatalf("verbose status failed: %+v", resVerbose)
 	}
 
 	res = tool.Execute(context.Background(), map[string]any{
@@ -46,7 +50,7 @@ func TestSelfEvolveTool_StatusDeployAndRollback(t *testing.T) {
 		"target":  "oxbridge",
 		"message": "improve splitter",
 	})
-	if res.IsError || !strings.Contains(res.ForLLM, `"scheduled_swap"`) {
+	if res.IsError || !strings.Contains(res.ForLLM, "scheduled_swap: target=oxbridge") {
 		t.Fatalf("deploy oxbridge failed: %+v", res)
 	}
 
