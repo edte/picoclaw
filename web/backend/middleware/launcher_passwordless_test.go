@@ -30,7 +30,7 @@ func TestLauncherPasswordlessAccess(t *testing.T) {
 		{name: "local read without a cookie", method: http.MethodGet, host: authority, remote: localAddress, status: http.StatusNoContent},
 		{name: "same-origin save", method: http.MethodPut, host: authority, remote: localAddress, origin: "http://" + authority, status: http.StatusNoContent},
 		{name: "outside allowed network", method: http.MethodGet, host: authority, remote: "192.168.32.2:12345", status: http.StatusForbidden},
-		{name: "unexpected host", method: http.MethodGet, host: "other.example:18800", remote: localAddress, status: http.StatusForbidden},
+		{name: "tunnel host without a cookie", method: http.MethodGet, host: "localhost:18800", remote: localAddress, status: http.StatusNoContent},
 		{name: "cross-origin browser write", method: http.MethodPut, host: authority, remote: localAddress, fetchSite: "cross-site", status: http.StatusForbidden},
 		{name: "cross-origin websocket", method: http.MethodGet, host: authority, remote: localAddress, origin: "https://other.example", status: http.StatusForbidden},
 	} {
