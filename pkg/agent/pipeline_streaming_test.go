@@ -1167,3 +1167,49 @@ func runConfiguredStreamingTurn(t *testing.T, al *AgentLoop, channel string) str
 	}
 	return got
 }
+
+type finalizeOrderContextManager struct {
+	noopContextManager
+	onIngest func()
+}
+
+func (m *finalizeOrderContextManager) Ingest(_ context.Context, _ *IngestRequest) error {
+	if m.onIngest != nil {
+		m.onIngest()
+	}
+	return nil
+}
+
+func TestPipelineFinalizeDeliversStreamBeforeSessionPersistence(t *testing.T) {
+	cfg := newConfiguredStreamingTestConfig(t, true, true, nil)
+	streamer := &recordingStreamer{}
+	msgBus := bus.NewMessageBus()
+	msgBus.SetStreamDelegate(configuredStreamingDelegate{streamer: streamer})
+	provider := &configuredStreamingProvider{
+		streamPlan: []configuredStreamingCall{{
+			chunks:   []string{"hello"},
+			response: &providers.LLMResponse{Content: "hello"},
+		}},
+	}
+	al := NewAgentLoop(cfg, msgBus, provider)
+
+	finalizedBeforeIngest := false
+	al.contextManager = &finalizeOrderContextManager{
+		onIngest: func() {
+			finalizedBeforeIngest = len(streamer.finalized) == 1
+		},
+	}
+
+	opts := configuredStreamingProcessOptions("pico")
+	opts.NoHistory = false
+	got, err := al.runAgentLoop(context.Background(), al.GetRegistry().GetDefaultAgent(), opts)
+	if err != nil {
+		t.Fatalf("runAgentLoop() error = %v", err)
+	}
+	if got != "hello" {
+		t.Fatalf("response = %q, want hello", got)
+	}
+	if !finalizedBeforeIngest {
+		t.Fatal("expected stream Finalize to run before session ingest/save")
+	}
+}
