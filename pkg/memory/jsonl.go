@@ -64,8 +64,10 @@ type SessionMeta struct {
 // GetHistory ignores lines before that offset. This keeps all writes
 // append-only, which is both fast and crash-safe.
 type JSONLStore struct {
-	dir   string
-	locks [numLockShards]sync.Mutex
+	dir            string
+	locks          [numLockShards]sync.Mutex
+	metaSynced     sync.Map // sessionKey -> cached metadata fingerprint
+	promoteChecked sync.Map // sessionKey -> cached aliases fingerprint
 }
 
 // NewJSONLStore creates a new JSONL-backed store rooted at dir.
@@ -220,6 +222,10 @@ func (s *JSONLStore) GetSessionMeta(_ context.Context, sessionKey string) (Sessi
 	return meta, nil
 }
 
+func sessionMetaFingerprint(scope json.RawMessage, aliases []string) string {
+	return string(scope) + "\x00" + strings.Join(aliases, "\x01")
+}
+
 // UpsertSessionMeta stores structured session metadata while preserving
 // summary/count/skip timestamps maintained by the core JSONL store.
 func (s *JSONLStore) UpsertSessionMeta(
@@ -228,6 +234,12 @@ func (s *JSONLStore) UpsertSessionMeta(
 	scope json.RawMessage,
 	aliases []string,
 ) error {
+	normalizedAliases := normalizeAliases(sessionKey, aliases)
+	fp := sessionMetaFingerprint(scope, normalizedAliases)
+	if cached, ok := s.metaSynced.Load(sessionKey); ok && cached == fp {
+		return nil
+	}
+
 	l := s.sessionLock(sessionKey)
 	l.Lock()
 	defer l.Unlock()
@@ -237,14 +249,18 @@ func (s *JSONLStore) UpsertSessionMeta(
 		return err
 	}
 	meta.Scope = cloneRawJSON(scope)
-	meta.Aliases = normalizeAliases(sessionKey, aliases)
+	meta.Aliases = normalizedAliases
 	now := time.Now()
 	if meta.CreatedAt.IsZero() {
 		meta.CreatedAt = now
 	}
 	meta.UpdatedAt = now
 
-	return s.writeMeta(sessionKey, meta)
+	if err := s.writeMeta(sessionKey, meta); err != nil {
+		return err
+	}
+	s.metaSynced.Store(sessionKey, fp)
+	return nil
 }
 
 // PromoteAliasHistory atomically promotes the first non-empty alias session
@@ -266,6 +282,11 @@ func (s *JSONLStore) PromoteAliasHistory(
 	}
 
 	aliases = normalizeAliases(sessionKey, aliases)
+	fp := sessionMetaFingerprint(scope, aliases)
+	if cached, ok := s.promoteChecked.Load(sessionKey); ok && cached == fp {
+		return false, nil
+	}
+
 	for _, alias := range aliases {
 		if isMainSessionAlias(alias) {
 			continue
@@ -273,11 +294,16 @@ func (s *JSONLStore) PromoteAliasHistory(
 		unlock := s.lockSessionPair(sessionKey, alias)
 		promoted, err := s.promoteAliasHistoryLocked(sessionKey, alias, scope, aliases)
 		unlock()
-		if err != nil || promoted {
+		if err != nil {
 			return promoted, err
+		}
+		if promoted {
+			s.promoteChecked.Store(sessionKey, fp)
+			return true, nil
 		}
 	}
 
+	s.promoteChecked.Store(sessionKey, fp)
 	return false, nil
 }
 
