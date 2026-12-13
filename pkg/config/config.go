@@ -1002,6 +1002,13 @@ type BaiduSearchConfig struct {
 	MaxResults int          `json:"max_results"      yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SEARCH_BAIDU_MAX_RESULTS"`
 }
 
+type SerperConfig struct {
+	Enabled    bool         `json:"enabled"          yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SEARCH_SERPER_ENABLED"`
+	APIKey     SecureString `json:"api_key,omitzero" yaml:"api_key,omitempty" env:"PICOCLAW_TOOLS_WEB_SEARCH_SERPER_API_KEY"`
+	BaseURL    string       `json:"base_url"         yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SEARCH_SERPER_BASE_URL"`
+	MaxResults int          `json:"max_results"      yaml:"-"                 env:"PICOCLAW_TOOLS_WEB_SEARCH_SERPER_MAX_RESULTS"`
+}
+
 type WebSearchToolsConfig struct {
 	ToolConfig  `                   yaml:"-"                      envPrefix:"PICOCLAW_TOOLS_WEB_SEARCH_"`
 	Brave       BraveConfig        `yaml:"brave,omitempty"                                        json:"brave"`
@@ -1014,6 +1021,7 @@ type WebSearchToolsConfig struct {
 	SearXNG     SearXNGConfig      `yaml:"-"                                                      json:"searxng"`
 	GLMSearch   GLMSearchConfig    `yaml:"glm_search,omitempty"                                   json:"glm_search"`
 	BaiduSearch BaiduSearchConfig  `yaml:"baidu_search,omitempty"                                 json:"baidu_search"`
+	Serper      SerperConfig       `yaml:"serper,omitempty"                                       json:"serper"`
 	Provider    string             `yaml:"-"                                                      json:"provider,omitempty" env:"PICOCLAW_TOOLS_WEB_SEARCH_PROVIDER"`
 	// PreferNative controls whether to use provider-native web search when
 	// the active LLM supports it (e.g. OpenAI web_search_preview). When true,

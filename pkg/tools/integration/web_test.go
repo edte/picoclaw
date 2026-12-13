@@ -1900,6 +1900,60 @@ func TestWebTool_BaiduSearch_RangeMapping(t *testing.T) {
 	}
 }
 
+func TestWebTool_SerperSearch_SuccessAndRange(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-KEY") != "test-serper-key" {
+			t.Fatalf("expected X-API-KEY header, got %q", r.Header.Get("X-API-KEY"))
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("failed to decode payload: %v", err)
+		}
+		if payload["q"] != "2027年春节放假安排" {
+			t.Fatalf("unexpected query: %v", payload["q"])
+		}
+		if payload["tbs"] != "qdr:m" {
+			t.Fatalf("expected tbs=qdr:m, got %v", payload["tbs"])
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{
+			"answerBox": map[string]any{
+				"answer": "2027年春节放假9天",
+			},
+			"organic": []map[string]any{
+				{
+					"title":   "国务院办公厅关于2027年部分节假日安排",
+					"link":    "https://www.gov.cn/zhengce/content/202611/content_7085101.htm",
+					"snippet": "春节：2月5日至13日放假调休，共9天。",
+				},
+			},
+		})
+	}))
+	defer server.Close()
+
+	tool, err := NewWebSearchTool(WebSearchToolOptions{
+		SerperEnabled: true,
+		SerperAPIKey:  "test-serper-key",
+		SerperBaseURL: server.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewWebSearchTool() error: %v", err)
+	}
+
+	result := tool.Execute(context.Background(), map[string]any{
+		"query": "2027年春节放假安排",
+		"range": "m",
+	})
+	if result.IsError {
+		t.Fatalf("expected success, got %s", result.ForLLM)
+	}
+	if !strings.Contains(result.ForLLM, "2027年春节放假9天") || !strings.Contains(result.ForLLM, "gov.cn") {
+		t.Fatalf("unexpected output: %s", result.ForLLM)
+	}
+}
+
 func TestWebTool_GLMSearch_APIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)

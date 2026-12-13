@@ -1457,6 +1457,119 @@ func (p *BaiduSearchProvider) Search(
 	return strings.Join(lines, "\n"), nil
 }
 
+type SerperSearchProvider struct {
+	apiKey  string
+	baseURL string
+	proxy   string
+	client  *http.Client
+}
+
+func mapSerperTimeRange(rangeCode string) string {
+	switch strings.ToLower(strings.TrimSpace(rangeCode)) {
+	case "d", "w", "m", "y":
+		return "qdr:" + strings.ToLower(strings.TrimSpace(rangeCode))
+	default:
+		return ""
+	}
+}
+
+func (p *SerperSearchProvider) Search(
+	ctx context.Context,
+	query string,
+	count int,
+	rangeCode string,
+) (string, error) {
+	if strings.TrimSpace(p.apiKey) == "" {
+		return "", errors.New("no API key provided")
+	}
+
+	searchURL := strings.TrimSpace(p.baseURL)
+	if searchURL == "" {
+		searchURL = "https://google.serper.dev/search"
+	}
+
+	payload := map[string]any{
+		"q":   query,
+		"num": count,
+		"hl":  "zh-cn",
+		"gl":  "cn",
+	}
+	if tbs := mapSerperTimeRange(rangeCode); tbs != "" {
+		payload["tbs"] = tbs
+	}
+
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal payload: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, searchURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-KEY", p.apiKey)
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("serper search request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", fmt.Errorf("failed to read response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("serper search API error %d: %s", resp.StatusCode, string(body))
+	}
+
+	var result struct {
+		AnswerBox struct {
+			Title   string `json:"title"`
+			Answer  string `json:"answer"`
+			Snippet string `json:"snippet"`
+		} `json:"answerBox"`
+		KnowledgeGraph struct {
+			Title       string `json:"title"`
+			Description string `json:"description"`
+		} `json:"knowledgeGraph"`
+		Organic []struct {
+			Title   string `json:"title"`
+			Link    string `json:"link"`
+			Snippet string `json:"snippet"`
+		} `json:"organic"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	lines := []string{fmt.Sprintf("Results for: %s (via Google Serper)", query)}
+	if answer := strings.TrimSpace(result.AnswerBox.Answer); answer != "" {
+		lines = append(lines, fmt.Sprintf("Answer: %s", answer))
+	} else if snippet := strings.TrimSpace(result.AnswerBox.Snippet); snippet != "" {
+		lines = append(lines, fmt.Sprintf("Answer: %s", snippet))
+	}
+	if kgDesc := strings.TrimSpace(result.KnowledgeGraph.Description); kgDesc != "" {
+		lines = append(lines, fmt.Sprintf("%s: %s", result.KnowledgeGraph.Title, kgDesc))
+	}
+
+	if len(result.Organic) == 0 && len(lines) == 1 {
+		return fmt.Sprintf("No results for: %s", query), nil
+	}
+
+	for i, item := range result.Organic {
+		if i >= count {
+			break
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s\n   %s", i+1, item.Title, item.Link))
+		if item.Snippet != "" {
+			lines = append(lines, fmt.Sprintf("   %s", item.Snippet))
+		}
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
 type WebSearchTool struct {
 	provider         SearchProvider
 	maxResults       int
@@ -1499,6 +1612,10 @@ type WebSearchToolOptions struct {
 	BaiduSearchBaseURL    string
 	BaiduSearchMaxResults int
 	BaiduSearchEnabled    bool
+	SerperAPIKey          string
+	SerperBaseURL         string
+	SerperMaxResults      int
+	SerperEnabled         bool
 	Proxy                 string
 }
 
@@ -1539,6 +1656,10 @@ func WebSearchToolOptionsFromConfig(cfg *config.Config) WebSearchToolOptions {
 		BaiduSearchBaseURL:    cfg.Tools.WebSearch.BaiduSearch.BaseURL,
 		BaiduSearchMaxResults: cfg.Tools.WebSearch.BaiduSearch.MaxResults,
 		BaiduSearchEnabled:    cfg.Tools.WebSearch.BaiduSearch.Enabled,
+		SerperAPIKey:          cfg.Tools.WebSearch.Serper.APIKey.String(),
+		SerperBaseURL:         cfg.Tools.WebSearch.Serper.BaseURL,
+		SerperMaxResults:      cfg.Tools.WebSearch.Serper.MaxResults,
+		SerperEnabled:         cfg.Tools.WebSearch.Serper.Enabled,
 		Proxy:                 cfg.Tools.WebSearch.Proxy,
 	}
 }
@@ -1563,8 +1684,9 @@ var (
 		"searxng",
 		"glm_search",
 		"baidu_search",
+		"serper",
 	}
-	autoPrimaryWebSearchProviders  = []string{"perplexity", "brave", "kagi", "searxng", "tavily", "gemini"}
+	autoPrimaryWebSearchProviders = []string{"serper", "perplexity", "brave", "kagi", "searxng", "tavily", "gemini"}
 	autoFallbackWebSearchProviders = []string{"baidu_search", "glm_search"}
 )
 
@@ -1600,6 +1722,8 @@ func (opts WebSearchToolOptions) providerReady(name string) bool {
 		return opts.GLMSearchEnabled && strings.TrimSpace(opts.GLMSearchAPIKey) != ""
 	case "baidu_search":
 		return opts.BaiduSearchEnabled && strings.TrimSpace(opts.BaiduSearchAPIKey) != ""
+	case "serper":
+		return opts.SerperEnabled && strings.TrimSpace(opts.SerperAPIKey) != ""
 	default:
 		return false
 	}
@@ -1808,6 +1932,24 @@ func (opts WebSearchToolOptions) providerByName(name string) (SearchProvider, in
 		return &BaiduSearchProvider{
 			apiKey:  opts.BaiduSearchAPIKey,
 			baseURL: opts.BaiduSearchBaseURL,
+			proxy:   opts.Proxy,
+			client:  client,
+		}, maxResults, nil
+	case "serper":
+		if !opts.providerReady("serper") {
+			return nil, 0, nil
+		}
+		client, err := utils.CreateHTTPClient(opts.Proxy, searchTimeout)
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to create HTTP client for Serper Search: %w", err)
+		}
+		maxResults := 10
+		if opts.SerperMaxResults > 0 {
+			maxResults = min(opts.SerperMaxResults, 10)
+		}
+		return &SerperSearchProvider{
+			apiKey:  opts.SerperAPIKey,
+			baseURL: opts.SerperBaseURL,
 			proxy:   opts.Proxy,
 			client:  client,
 		}, maxResults, nil

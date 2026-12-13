@@ -506,6 +506,14 @@ func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Req
 			cfg.Tools.WebSearch.BaiduSearch.APIKey = *config.NewSecureString(key)
 		}
 	}
+	if settings, ok := req.Settings["serper"]; ok {
+		cfg.Tools.WebSearch.Serper.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.Serper.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.Serper.BaseURL = strings.TrimSpace(settings.BaseURL)
+		if key := strings.TrimSpace(settings.APIKey); key != "" {
+			cfg.Tools.WebSearch.Serper.APIKey = *config.NewSecureString(key)
+		}
+	}
 
 	if err := config.SaveConfig(h.configPath, cfg); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to save config: %v", err), http.StatusInternalServerError)
@@ -531,7 +539,8 @@ func normalizeWebSearchProvider(provider string) string {
 		"perplexity",
 		"searxng",
 		"glm_search",
-		"baidu_search":
+		"baidu_search",
+		"serper":
 		return strings.ToLower(strings.TrimSpace(provider))
 	default:
 		return ""
@@ -620,6 +629,12 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 			BaseURL:    cfg.Tools.WebSearch.BaiduSearch.BaseURL,
 			APIKeySet:  cfg.Tools.WebSearch.BaiduSearch.APIKey.String() != "",
 		},
+		"serper": {
+			Enabled:    cfg.Tools.WebSearch.Serper.Enabled,
+			MaxResults: cfg.Tools.WebSearch.Serper.MaxResults,
+			BaseURL:    cfg.Tools.WebSearch.Serper.BaseURL,
+			APIKeySet:  cfg.Tools.WebSearch.Serper.APIKey.String() != "",
+		},
 	}
 
 	providers := []webSearchProviderOption{
@@ -695,6 +710,13 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 			Label:        "Baidu Search",
 			Configured:   picotools.WebSearchProviderReady(opts, "baidu_search"),
 			Current:      current == "baidu_search",
+			RequiresAuth: true,
+		},
+		{
+			ID:           "serper",
+			Label:        "Serper (Google Search)",
+			Configured:   picotools.WebSearchProviderReady(opts, "serper"),
+			Current:      current == "serper",
 			RequiresAuth: true,
 		},
 	}

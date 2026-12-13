@@ -379,6 +379,11 @@ func DefaultConfig() *Config {
 					BaseURL:    "https://qianfan.baidubce.com/v2/ai_search/web_search",
 					MaxResults: 10,
 				},
+				Serper: SerperConfig{
+					Enabled:    false,
+					BaseURL:    "https://google.serper.dev/search",
+					MaxResults: 10,
+				},
 			},
 			Cron: CronToolsConfig{
 				ToolConfig: ToolConfig{

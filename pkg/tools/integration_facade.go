@@ -35,6 +35,7 @@ type (
 	SearXNGSearchProvider    = integrationtools.SearXNGSearchProvider
 	GLMSearchProvider        = integrationtools.GLMSearchProvider
 	BaiduSearchProvider      = integrationtools.BaiduSearchProvider
+	SerperSearchProvider     = integrationtools.SerperSearchProvider
 	WebSearchTool            = integrationtools.WebSearchTool
 	WebSearchToolOptions     = integrationtools.WebSearchToolOptions
 	WebFetchTool             = integrationtools.WebFetchTool
