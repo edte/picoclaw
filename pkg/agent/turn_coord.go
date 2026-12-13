@@ -360,9 +360,14 @@ func (al *AgentLoop) selectCandidatesForTurn(
 		return agent.Candidates, resolvedCandidateModel(agent.Candidates, agent.Model), false
 	}
 
-	// 2. Non-voice sessions (Web/QQ): once a session has already used the primary
-	// model, stay sticky on it for follow-up turns so we don't thrash between
-	// providers and bust the warm prefix cache.
+	// 2. Non-voice sessions (Web/QQ): negative threshold explicitly opts out of
+	// light-model routing for text channels while keeping voice on light_model.
+	if al.cfg != nil && al.cfg.Agents.Defaults.Routing != nil && al.cfg.Agents.Defaults.Routing.Threshold < 0 {
+		return agent.Candidates, resolvedCandidateModel(agent.Candidates, agent.Model), false
+	}
+
+	// Once a session has already used the primary model, stay sticky on it for
+	// follow-up turns so we don't thrash between providers and bust the warm prefix cache.
 	if sessionStickyOnPrimary(history, agent.Model, lightModelName) {
 		logger.DebugCF("agent", "Model routing: session sticky on primary model to preserve prefix cache", map[string]any{
 			"agent_id": agent.ID,

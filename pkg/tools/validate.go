@@ -77,6 +77,11 @@ func checkRequired(schema map[string]any, args map[string]any) error {
 
 	for _, field := range required {
 		if _, present := args[field]; !present {
+			if field == "command" {
+				if _, hasCode := args["code"]; hasCode {
+					return fmt.Errorf("missing required property %q (note: \"code\" is for run_code; shell requires \"command\")", field)
+				}
+			}
 			return fmt.Errorf("missing required property %q", field)
 		}
 	}

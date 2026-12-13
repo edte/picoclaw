@@ -181,6 +181,7 @@ func registerSharedTools(
 		}
 		modelstats.InitDefault(statsPath)
 		agent.Tools.Register(tools.NewModelTool(cfg))
+		agent.Tools.Register(tools.NewCalendarTool())
 		if strings.TrimSpace(agent.Workspace) != "" {
 			agent.Tools.Register(tools.NewHistoryTool(agent.Workspace))
 			agent.Tools.Register(tools.NewHelpTool(agent.Workspace))

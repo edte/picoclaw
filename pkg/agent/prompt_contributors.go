@@ -85,12 +85,13 @@ func (c codeModePromptContributor) ContributePrompt(
 
 	lines := []string{
 		"## 工具调用",
-		"- 用 `run_code` 运行 JS（async 函数体，`return` 结果）。一次可以调用多个 `tools.<name>(args)`，直接筛选结果、做简单计算或换算日期。",
+		"- 用 `run_code`（参数 `code`）运行 JS（async 函数体，`return` 结果）。一次可调用多个 `tools.<name>(args)`，直接筛选结果或做数值计算。",
+		"- 查询公历/农历、节假日或春节等倒计时、日期差，直接调用 `tools.calendar(...)`（本地离线精确计算；路由器 Node 无 `Intl` 农历支持，宿主机无 `python3`）。",
 		"- `tools.<name>(args)` 返回 JSON 时自动解析为 JS 对象/数组；调用失败会抛异常。",
 	}
 	if _, hasShell := c.registry.Get(tools.ShellToolName); hasShell && promptAllowsTool(req, tools.ShellToolName) {
 		lines = append(lines,
-			"- 用 `shell` 跑系统命令。命令中可以用 `alice <工具> --参数 值` 调用内置工具，`alice <工具> --help` 查看参数，输出可以接到管道。",
+			"- 用 `shell`（参数 `command`，不要传 `code`）跑系统命令。命令中可以用 `alice <工具> --参数 值` 调用内置工具，`alice <工具> --help` 查看参数，输出可以接到管道。",
 			"- 耗时命令用 `shell` 的 `background: true`，立即返回任务 ID 和实时日志路径。命令自行退出或超时会自动回报，无需轮询。",
 		)
 	}
