@@ -116,7 +116,7 @@ var toolCatalog = []toolCatalogEntry{
 		Name:        "web_search",
 		Description: "Search the web using the configured providers.",
 		Category:    "web",
-		ConfigKey:   "web",
+		ConfigKey:   "web_search",
 	},
 	{
 		Name:        "web_fetch",
@@ -328,7 +328,7 @@ func resolveDiscoveryToolSupport(cfg *config.Config, methodEnabled bool) (string
 }
 
 func resolveWebSearchToolSupport(cfg *config.Config) (string, string) {
-	if !cfg.Tools.IsToolEnabled("web") {
+	if !cfg.Tools.IsToolEnabled("web_search") {
 		return "disabled", ""
 	}
 	return "enabled", ""
@@ -351,7 +351,7 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 	case "cron":
 		cfg.Tools.Cron.Enabled = enabled
 	case "web_search":
-		cfg.Tools.Web.Enabled = enabled
+		cfg.Tools.WebSearch.Enabled = enabled
 	case "web_fetch":
 		cfg.Tools.WebFetch.Enabled = enabled
 	case "message":
@@ -435,75 +435,75 @@ func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	cfg.Tools.Web.Provider = provider
-	cfg.Tools.Web.PreferNative = req.PreferNative
-	cfg.Tools.Web.Proxy = strings.TrimSpace(req.Proxy)
+	cfg.Tools.WebSearch.Provider = provider
+	cfg.Tools.WebSearch.PreferNative = req.PreferNative
+	cfg.Tools.WebSearch.Proxy = strings.TrimSpace(req.Proxy)
 
 	if settings, ok := req.Settings["sogou"]; ok {
-		cfg.Tools.Web.Sogou.Enabled = settings.Enabled
-		cfg.Tools.Web.Sogou.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.Sogou.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.Sogou.MaxResults = settings.MaxResults
 	}
 	if settings, ok := req.Settings["duckduckgo"]; ok {
-		cfg.Tools.Web.DuckDuckGo.Enabled = settings.Enabled
-		cfg.Tools.Web.DuckDuckGo.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.DuckDuckGo.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.DuckDuckGo.MaxResults = settings.MaxResults
 	}
 	if settings, ok := req.Settings["gemini"]; ok {
-		cfg.Tools.Web.Gemini.Enabled = settings.Enabled
-		cfg.Tools.Web.Gemini.MaxResults = settings.MaxResults
-		cfg.Tools.Web.Gemini.Model = strings.TrimSpace(settings.Model)
+		cfg.Tools.WebSearch.Gemini.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.Gemini.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.Gemini.Model = strings.TrimSpace(settings.Model)
 		if key := strings.TrimSpace(settings.APIKey); key != "" {
-			cfg.Tools.Web.Gemini.APIKey = *config.NewSecureString(key)
+			cfg.Tools.WebSearch.Gemini.APIKey = *config.NewSecureString(key)
 		}
 	}
 	if settings, ok := req.Settings["brave"]; ok {
-		cfg.Tools.Web.Brave.Enabled = settings.Enabled
-		cfg.Tools.Web.Brave.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.Brave.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.Brave.MaxResults = settings.MaxResults
 		if keys, ok := normalizeWebSearchAPIKeys(settings.APIKeys, settings.APIKey); ok {
-			cfg.Tools.Web.Brave.SetAPIKeys(keys)
+			cfg.Tools.WebSearch.Brave.SetAPIKeys(keys)
 		}
 	}
 	if settings, ok := req.Settings["tavily"]; ok {
-		cfg.Tools.Web.Tavily.Enabled = settings.Enabled
-		cfg.Tools.Web.Tavily.MaxResults = settings.MaxResults
-		cfg.Tools.Web.Tavily.BaseURL = strings.TrimSpace(settings.BaseURL)
+		cfg.Tools.WebSearch.Tavily.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.Tavily.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.Tavily.BaseURL = strings.TrimSpace(settings.BaseURL)
 		if keys, ok := normalizeWebSearchAPIKeys(settings.APIKeys, settings.APIKey); ok {
-			cfg.Tools.Web.Tavily.SetAPIKeys(keys)
+			cfg.Tools.WebSearch.Tavily.SetAPIKeys(keys)
 		}
 	}
 	if settings, ok := req.Settings["kagi"]; ok {
-		cfg.Tools.Web.Kagi.Enabled = settings.Enabled
-		cfg.Tools.Web.Kagi.MaxResults = settings.MaxResults
-		cfg.Tools.Web.Kagi.BaseURL = strings.TrimSpace(settings.BaseURL)
+		cfg.Tools.WebSearch.Kagi.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.Kagi.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.Kagi.BaseURL = strings.TrimSpace(settings.BaseURL)
 		if keys, ok := normalizeWebSearchAPIKeys(settings.APIKeys, settings.APIKey); ok {
-			cfg.Tools.Web.Kagi.SetAPIKeys(keys)
+			cfg.Tools.WebSearch.Kagi.SetAPIKeys(keys)
 		}
 	}
 	if settings, ok := req.Settings["perplexity"]; ok {
-		cfg.Tools.Web.Perplexity.Enabled = settings.Enabled
-		cfg.Tools.Web.Perplexity.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.Perplexity.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.Perplexity.MaxResults = settings.MaxResults
 		if keys, ok := normalizeWebSearchAPIKeys(settings.APIKeys, settings.APIKey); ok {
-			cfg.Tools.Web.Perplexity.APIKeys = config.SimpleSecureStrings(keys...)
+			cfg.Tools.WebSearch.Perplexity.APIKeys = config.SimpleSecureStrings(keys...)
 		}
 	}
 	if settings, ok := req.Settings["searxng"]; ok {
-		cfg.Tools.Web.SearXNG.Enabled = settings.Enabled
-		cfg.Tools.Web.SearXNG.MaxResults = settings.MaxResults
-		cfg.Tools.Web.SearXNG.BaseURL = strings.TrimSpace(settings.BaseURL)
+		cfg.Tools.WebSearch.SearXNG.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.SearXNG.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.SearXNG.BaseURL = strings.TrimSpace(settings.BaseURL)
 	}
 	if settings, ok := req.Settings["glm_search"]; ok {
-		cfg.Tools.Web.GLMSearch.Enabled = settings.Enabled
-		cfg.Tools.Web.GLMSearch.MaxResults = settings.MaxResults
-		cfg.Tools.Web.GLMSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
+		cfg.Tools.WebSearch.GLMSearch.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.GLMSearch.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.GLMSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
 		if key := strings.TrimSpace(settings.APIKey); key != "" {
-			cfg.Tools.Web.GLMSearch.APIKey = *config.NewSecureString(key)
+			cfg.Tools.WebSearch.GLMSearch.APIKey = *config.NewSecureString(key)
 		}
 	}
 	if settings, ok := req.Settings["baidu_search"]; ok {
-		cfg.Tools.Web.BaiduSearch.Enabled = settings.Enabled
-		cfg.Tools.Web.BaiduSearch.MaxResults = settings.MaxResults
-		cfg.Tools.Web.BaiduSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
+		cfg.Tools.WebSearch.BaiduSearch.Enabled = settings.Enabled
+		cfg.Tools.WebSearch.BaiduSearch.MaxResults = settings.MaxResults
+		cfg.Tools.WebSearch.BaiduSearch.BaseURL = strings.TrimSpace(settings.BaseURL)
 		if key := strings.TrimSpace(settings.APIKey); key != "" {
-			cfg.Tools.Web.BaiduSearch.APIKey = *config.NewSecureString(key)
+			cfg.Tools.WebSearch.BaiduSearch.APIKey = *config.NewSecureString(key)
 		}
 	}
 
@@ -568,57 +568,57 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 	current := resolveCurrentWebSearchProvider(cfg)
 	settings := map[string]webSearchProviderConfig{
 		"sogou": {
-			Enabled:    cfg.Tools.Web.Sogou.Enabled,
-			MaxResults: cfg.Tools.Web.Sogou.MaxResults,
+			Enabled:    cfg.Tools.WebSearch.Sogou.Enabled,
+			MaxResults: cfg.Tools.WebSearch.Sogou.MaxResults,
 		},
 		"duckduckgo": {
-			Enabled:    cfg.Tools.Web.DuckDuckGo.Enabled,
-			MaxResults: cfg.Tools.Web.DuckDuckGo.MaxResults,
+			Enabled:    cfg.Tools.WebSearch.DuckDuckGo.Enabled,
+			MaxResults: cfg.Tools.WebSearch.DuckDuckGo.MaxResults,
 		},
 		"gemini": {
-			Enabled:    cfg.Tools.Web.Gemini.Enabled,
-			MaxResults: cfg.Tools.Web.Gemini.MaxResults,
-			Model:      cfg.Tools.Web.Gemini.Model,
-			APIKeySet:  cfg.Tools.Web.Gemini.APIKey.String() != "",
+			Enabled:    cfg.Tools.WebSearch.Gemini.Enabled,
+			MaxResults: cfg.Tools.WebSearch.Gemini.MaxResults,
+			Model:      cfg.Tools.WebSearch.Gemini.Model,
+			APIKeySet:  cfg.Tools.WebSearch.Gemini.APIKey.String() != "",
 		},
 		"brave": {
-			Enabled:    cfg.Tools.Web.Brave.Enabled,
-			MaxResults: cfg.Tools.Web.Brave.MaxResults,
-			APIKeySet:  len(cfg.Tools.Web.Brave.APIKeys.Values()) > 0,
+			Enabled:    cfg.Tools.WebSearch.Brave.Enabled,
+			MaxResults: cfg.Tools.WebSearch.Brave.MaxResults,
+			APIKeySet:  len(cfg.Tools.WebSearch.Brave.APIKeys.Values()) > 0,
 		},
 		"tavily": {
-			Enabled:    cfg.Tools.Web.Tavily.Enabled,
-			MaxResults: cfg.Tools.Web.Tavily.MaxResults,
-			BaseURL:    cfg.Tools.Web.Tavily.BaseURL,
-			APIKeySet:  len(cfg.Tools.Web.Tavily.APIKeys.Values()) > 0,
+			Enabled:    cfg.Tools.WebSearch.Tavily.Enabled,
+			MaxResults: cfg.Tools.WebSearch.Tavily.MaxResults,
+			BaseURL:    cfg.Tools.WebSearch.Tavily.BaseURL,
+			APIKeySet:  len(cfg.Tools.WebSearch.Tavily.APIKeys.Values()) > 0,
 		},
 		"kagi": {
-			Enabled:    cfg.Tools.Web.Kagi.Enabled,
-			MaxResults: cfg.Tools.Web.Kagi.MaxResults,
-			BaseURL:    cfg.Tools.Web.Kagi.BaseURL,
-			APIKeySet:  len(cfg.Tools.Web.Kagi.APIKeys.Values()) > 0,
+			Enabled:    cfg.Tools.WebSearch.Kagi.Enabled,
+			MaxResults: cfg.Tools.WebSearch.Kagi.MaxResults,
+			BaseURL:    cfg.Tools.WebSearch.Kagi.BaseURL,
+			APIKeySet:  len(cfg.Tools.WebSearch.Kagi.APIKeys.Values()) > 0,
 		},
 		"perplexity": {
-			Enabled:    cfg.Tools.Web.Perplexity.Enabled,
-			MaxResults: cfg.Tools.Web.Perplexity.MaxResults,
-			APIKeySet:  len(cfg.Tools.Web.Perplexity.APIKeys.Values()) > 0,
+			Enabled:    cfg.Tools.WebSearch.Perplexity.Enabled,
+			MaxResults: cfg.Tools.WebSearch.Perplexity.MaxResults,
+			APIKeySet:  len(cfg.Tools.WebSearch.Perplexity.APIKeys.Values()) > 0,
 		},
 		"searxng": {
-			Enabled:    cfg.Tools.Web.SearXNG.Enabled,
-			MaxResults: cfg.Tools.Web.SearXNG.MaxResults,
-			BaseURL:    cfg.Tools.Web.SearXNG.BaseURL,
+			Enabled:    cfg.Tools.WebSearch.SearXNG.Enabled,
+			MaxResults: cfg.Tools.WebSearch.SearXNG.MaxResults,
+			BaseURL:    cfg.Tools.WebSearch.SearXNG.BaseURL,
 		},
 		"glm_search": {
-			Enabled:    cfg.Tools.Web.GLMSearch.Enabled,
-			MaxResults: cfg.Tools.Web.GLMSearch.MaxResults,
-			BaseURL:    cfg.Tools.Web.GLMSearch.BaseURL,
-			APIKeySet:  cfg.Tools.Web.GLMSearch.APIKey.String() != "",
+			Enabled:    cfg.Tools.WebSearch.GLMSearch.Enabled,
+			MaxResults: cfg.Tools.WebSearch.GLMSearch.MaxResults,
+			BaseURL:    cfg.Tools.WebSearch.GLMSearch.BaseURL,
+			APIKeySet:  cfg.Tools.WebSearch.GLMSearch.APIKey.String() != "",
 		},
 		"baidu_search": {
-			Enabled:    cfg.Tools.Web.BaiduSearch.Enabled,
-			MaxResults: cfg.Tools.Web.BaiduSearch.MaxResults,
-			BaseURL:    cfg.Tools.Web.BaiduSearch.BaseURL,
-			APIKeySet:  cfg.Tools.Web.BaiduSearch.APIKey.String() != "",
+			Enabled:    cfg.Tools.WebSearch.BaiduSearch.Enabled,
+			MaxResults: cfg.Tools.WebSearch.BaiduSearch.MaxResults,
+			BaseURL:    cfg.Tools.WebSearch.BaiduSearch.BaseURL,
+			APIKeySet:  cfg.Tools.WebSearch.BaiduSearch.APIKey.String() != "",
 		},
 	}
 
@@ -627,8 +627,8 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 			ID:         "auto",
 			Label:      "Auto",
 			Configured: current != "",
-			Current: cfg.Tools.Web.Provider == "" ||
-				cfg.Tools.Web.Provider == "auto",
+			Current: cfg.Tools.WebSearch.Provider == "" ||
+				cfg.Tools.WebSearch.Provider == "auto",
 		},
 		{
 			ID:         "sogou",
@@ -699,7 +699,7 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 		},
 	}
 
-	provider := cfg.Tools.Web.Provider
+	provider := cfg.Tools.WebSearch.Provider
 	if provider == "" {
 		provider = "auto"
 	}
@@ -707,15 +707,15 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 	return webSearchConfigResponse{
 		Provider:       provider,
 		CurrentService: current,
-		PreferNative:   cfg.Tools.Web.PreferNative,
-		Proxy:          cfg.Tools.Web.Proxy,
+		PreferNative:   cfg.Tools.WebSearch.PreferNative,
+		Proxy:          cfg.Tools.WebSearch.Proxy,
 		Providers:      providers,
 		Settings:       settings,
 	}
 }
 
 func resolveCurrentWebSearchProvider(cfg *config.Config) string {
-	if cfg == nil || !cfg.Tools.IsToolEnabled("web") {
+	if cfg == nil || !cfg.Tools.IsToolEnabled("web_search") {
 		return ""
 	}
 	selected, err := picotools.ResolveWebSearchProviderName(picotools.WebSearchToolOptionsFromConfig(cfg), "")

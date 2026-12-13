@@ -272,12 +272,12 @@ func TestHandleListTools_ReportsWebSearchEnabledWhenToolIsOn(t *testing.T) {
 			if err != nil {
 				t.Fatalf("LoadConfig() error = %v", err)
 			}
-			cfg.Tools.Web.PreferNative = tt.preferNative
-			cfg.Tools.Web.Provider = "brave"
-			cfg.Tools.Web.Sogou.Enabled = false
-			cfg.Tools.Web.DuckDuckGo.Enabled = false
-			cfg.Tools.Web.Brave.Enabled = true
-			cfg.Tools.Web.Brave.SetAPIKeys(nil)
+			cfg.Tools.WebSearch.PreferNative = tt.preferNative
+			cfg.Tools.WebSearch.Provider = "brave"
+			cfg.Tools.WebSearch.Sogou.Enabled = false
+			cfg.Tools.WebSearch.DuckDuckGo.Enabled = false
+			cfg.Tools.WebSearch.Brave.Enabled = true
+			cfg.Tools.WebSearch.Brave.SetAPIKeys(nil)
 			if err := config.SaveConfig(configPath, cfg); err != nil {
 				t.Fatalf("SaveConfig() error = %v", err)
 			}
@@ -322,12 +322,12 @@ func TestHandleGetWebSearchConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	cfg.Tools.Web.PreferNative = false
-	cfg.Tools.Web.Provider = "sogou"
-	cfg.Tools.Web.Sogou.Enabled = true
-	cfg.Tools.Web.Sogou.MaxResults = 6
-	cfg.Tools.Web.Brave.Enabled = true
-	cfg.Tools.Web.Brave.SetAPIKey("brave-test-key")
+	cfg.Tools.WebSearch.PreferNative = false
+	cfg.Tools.WebSearch.Provider = "sogou"
+	cfg.Tools.WebSearch.Sogou.Enabled = true
+	cfg.Tools.WebSearch.Sogou.MaxResults = 6
+	cfg.Tools.WebSearch.Brave.Enabled = true
+	cfg.Tools.WebSearch.Brave.SetAPIKey("brave-test-key")
 	if err := config.SaveConfig(configPath, cfg); err != nil {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
@@ -367,12 +367,12 @@ func TestHandleGetWebSearchConfig_DoesNotExposeNativeAsCurrentService(t *testing
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	cfg.Tools.Web.PreferNative = true
-	cfg.Tools.Web.Provider = "brave"
-	cfg.Tools.Web.Sogou.Enabled = false
-	cfg.Tools.Web.DuckDuckGo.Enabled = false
-	cfg.Tools.Web.Brave.Enabled = true
-	cfg.Tools.Web.Brave.SetAPIKeys(nil)
+	cfg.Tools.WebSearch.PreferNative = true
+	cfg.Tools.WebSearch.Provider = "brave"
+	cfg.Tools.WebSearch.Sogou.Enabled = false
+	cfg.Tools.WebSearch.DuckDuckGo.Enabled = false
+	cfg.Tools.WebSearch.Brave.Enabled = true
+	cfg.Tools.WebSearch.Brave.SetAPIKeys(nil)
 	if err := config.SaveConfig(configPath, cfg); err != nil {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
@@ -409,7 +409,7 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	cfg.Tools.Web.Brave.SetAPIKeys([]string{"brave-old-1", "brave-old-2"})
+	cfg.Tools.WebSearch.Brave.SetAPIKeys([]string{"brave-old-1", "brave-old-2"})
 	if saveErr := config.SaveConfig(configPath, cfg); saveErr != nil {
 		t.Fatalf("SaveConfig() error = %v", saveErr)
 	}
@@ -444,22 +444,22 @@ func TestHandleUpdateWebSearchConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	if updated.Tools.Web.Provider != "brave" {
-		t.Fatalf("provider = %q, want brave", updated.Tools.Web.Provider)
+	if updated.Tools.WebSearch.Provider != "brave" {
+		t.Fatalf("provider = %q, want brave", updated.Tools.WebSearch.Provider)
 	}
-	if updated.Tools.Web.PreferNative {
+	if updated.Tools.WebSearch.PreferNative {
 		t.Fatal("prefer_native should be false after update")
 	}
-	if updated.Tools.Web.Proxy != "http://127.0.0.1:7890" {
-		t.Fatalf("proxy = %q", updated.Tools.Web.Proxy)
+	if updated.Tools.WebSearch.Proxy != "http://127.0.0.1:7890" {
+		t.Fatalf("proxy = %q", updated.Tools.WebSearch.Proxy)
 	}
-	if !updated.Tools.Web.Sogou.Enabled || updated.Tools.Web.Sogou.MaxResults != 4 {
-		t.Fatalf("sogou config not updated: %#v", updated.Tools.Web.Sogou)
+	if !updated.Tools.WebSearch.Sogou.Enabled || updated.Tools.WebSearch.Sogou.MaxResults != 4 {
+		t.Fatalf("sogou config not updated: %#v", updated.Tools.WebSearch.Sogou)
 	}
-	if !updated.Tools.Web.Brave.Enabled || updated.Tools.Web.Brave.MaxResults != 7 {
-		t.Fatalf("brave config not updated: %#v", updated.Tools.Web.Brave)
+	if !updated.Tools.WebSearch.Brave.Enabled || updated.Tools.WebSearch.Brave.MaxResults != 7 {
+		t.Fatalf("brave config not updated: %#v", updated.Tools.WebSearch.Brave)
 	}
-	if updated.Tools.Web.Brave.APIKey() != "brave-new-key" {
+	if updated.Tools.WebSearch.Brave.APIKey() != "brave-new-key" {
 		t.Fatalf("brave api key not updated")
 	}
 }
@@ -472,7 +472,7 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	cfg.Tools.Web.Brave.SetAPIKeys([]string{"brave-old-1", "brave-old-2"})
+	cfg.Tools.WebSearch.Brave.SetAPIKeys([]string{"brave-old-1", "brave-old-2"})
 	if saveErr := config.SaveConfig(configPath, cfg); saveErr != nil {
 		t.Fatalf("SaveConfig() error = %v", saveErr)
 	}
@@ -505,7 +505,7 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	if got := updated.Tools.Web.Brave.APIKeys.Values(); len(got) != 2 ||
+	if got := updated.Tools.WebSearch.Brave.APIKeys.Values(); len(got) != 2 ||
 		got[0] != "brave-old-1" || got[1] != "brave-old-2" {
 		t.Fatalf("brave api keys should be preserved, got %#v", got)
 	}
@@ -534,7 +534,7 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	if got := updated.Tools.Web.Brave.APIKeys.Values(); len(got) != 2 ||
+	if got := updated.Tools.WebSearch.Brave.APIKeys.Values(); len(got) != 2 ||
 		got[0] != "brave-new-1" || got[1] != "brave-new-2" {
 		t.Fatalf("brave api keys should be replaced by api_keys, got %#v", got)
 	}
@@ -542,10 +542,10 @@ func TestHandleUpdateWebSearchConfig_PreservesAndReplacesMultiKeys(t *testing.T)
 
 func TestResolveCurrentWebSearchProvider_PrefersConfiguredProvidersInAutoMode(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Tools.Web.Provider = "auto"
-	cfg.Tools.Web.Sogou.Enabled = true
-	cfg.Tools.Web.Brave.Enabled = true
-	cfg.Tools.Web.Brave.SetAPIKey("brave-test-key")
+	cfg.Tools.WebSearch.Provider = "auto"
+	cfg.Tools.WebSearch.Sogou.Enabled = true
+	cfg.Tools.WebSearch.Brave.Enabled = true
+	cfg.Tools.WebSearch.Brave.SetAPIKey("brave-test-key")
 
 	if got := resolveCurrentWebSearchProvider(cfg); got != "brave" {
 		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want brave", got)
@@ -554,9 +554,9 @@ func TestResolveCurrentWebSearchProvider_PrefersConfiguredProvidersInAutoMode(t 
 
 func TestResolveCurrentWebSearchProvider_FallsBackWhenExplicitProviderUnavailable(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Tools.Web.Provider = "brave"
-	cfg.Tools.Web.Brave.Enabled = true
-	cfg.Tools.Web.Sogou.Enabled = true
+	cfg.Tools.WebSearch.Provider = "brave"
+	cfg.Tools.WebSearch.Brave.Enabled = true
+	cfg.Tools.WebSearch.Sogou.Enabled = true
 
 	if got := resolveCurrentWebSearchProvider(cfg); got != "sogou" {
 		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want sogou", got)
@@ -565,8 +565,8 @@ func TestResolveCurrentWebSearchProvider_FallsBackWhenExplicitProviderUnavailabl
 
 func TestResolveCurrentWebSearchProvider_FallsBackWhenProviderIsUnknown(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Tools.Web.Provider = "totally_unknown"
-	cfg.Tools.Web.Sogou.Enabled = true
+	cfg.Tools.WebSearch.Provider = "totally_unknown"
+	cfg.Tools.WebSearch.Sogou.Enabled = true
 
 	if got := resolveCurrentWebSearchProvider(cfg); got != "sogou" {
 		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want sogou", got)
@@ -575,9 +575,9 @@ func TestResolveCurrentWebSearchProvider_FallsBackWhenProviderIsUnknown(t *testi
 
 func TestResolveCurrentWebSearchProvider_PrefersStableDefaultForSogouAndDuckDuckGo(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Tools.Web.Provider = "auto"
-	cfg.Tools.Web.Sogou.Enabled = true
-	cfg.Tools.Web.DuckDuckGo.Enabled = true
+	cfg.Tools.WebSearch.Provider = "auto"
+	cfg.Tools.WebSearch.Sogou.Enabled = true
+	cfg.Tools.WebSearch.DuckDuckGo.Enabled = true
 
 	if got := resolveCurrentWebSearchProvider(cfg); got != "sogou" {
 		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want sogou", got)
@@ -592,11 +592,11 @@ func TestResolveCurrentWebSearchProvider_IgnoresPreferNativeInConfigView(t *test
 		APIKeys:   config.SimpleSecureStrings("sk-default"),
 	}}
 	cfg.Agents.Defaults.ModelName = "custom-default"
-	cfg.Tools.Web.PreferNative = true
-	cfg.Tools.Web.Provider = "brave"
-	cfg.Tools.Web.Sogou.Enabled = false
-	cfg.Tools.Web.DuckDuckGo.Enabled = false
-	cfg.Tools.Web.Brave.Enabled = true
+	cfg.Tools.WebSearch.PreferNative = true
+	cfg.Tools.WebSearch.Provider = "brave"
+	cfg.Tools.WebSearch.Sogou.Enabled = false
+	cfg.Tools.WebSearch.DuckDuckGo.Enabled = false
+	cfg.Tools.WebSearch.Brave.Enabled = true
 
 	if got := resolveCurrentWebSearchProvider(cfg); got != "" {
 		t.Fatalf("resolveCurrentWebSearchProvider() = %q, want empty when only native search would be available", got)

@@ -448,9 +448,9 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.Cron.Enabled {
 		toolSignatures = append(toolSignatures, "cron")
 	}
-	if cfg.Tools.Web.Enabled {
+	if cfg.Tools.WebSearch.Enabled {
 		toolSignatures = append(toolSignatures, "web")
-		webConfig, err := json.Marshal(canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.Web)))
+		webConfig, err := json.Marshal(canonicalizeSignatureValue(reflect.ValueOf(cfg.Tools.WebSearch)))
 		if err == nil {
 			parts = append(parts, "webcfg:"+string(webConfig))
 		}

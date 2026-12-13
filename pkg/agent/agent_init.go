@@ -133,7 +133,7 @@ func registerSharedTools(
 			continue
 		}
 
-		if cfg.Tools.IsToolEnabled("web") {
+		if cfg.Tools.IsToolEnabled("web_search") {
 			searchTool, err := tools.NewWebSearchTool(tools.WebSearchToolOptionsFromConfig(cfg))
 			if err != nil {
 				logger.ErrorCF("agent", "Failed to create web search tool", map[string]any{"error": err.Error()})
@@ -144,10 +144,10 @@ func registerSharedTools(
 		if cfg.Tools.IsToolEnabled("web_fetch") {
 			fetchTool, err := tools.NewWebFetchToolWithProxy(
 				50000,
-				cfg.Tools.Web.Proxy,
-				cfg.Tools.Web.Format,
-				cfg.Tools.Web.FetchLimitBytes,
-				cfg.Tools.Web.PrivateHostWhitelist)
+				cfg.Tools.WebSearch.Proxy,
+				cfg.Tools.WebSearch.Format,
+				cfg.Tools.WebSearch.FetchLimitBytes,
+				cfg.Tools.WebSearch.PrivateHostWhitelist)
 			if err != nil {
 				logger.ErrorCF("agent", "Failed to create web fetch tool", map[string]any{"error": err.Error()})
 			} else {

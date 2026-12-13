@@ -721,12 +721,12 @@ type GatewayConfig struct {
 }
 
 type ToolsConfig struct {
-	Web  WebToolsConfig `json:"web"`
+	WebSearch  WebSearchToolsConfig `json:"web_search"`
 	Cron CronConfig     `json:"cron"`
 	Exec ExecConfig     `json:"exec"`
 }
 
-type WebToolsConfig struct {
+type WebSearchToolsConfig struct {
 	Brave      BraveConfig      `json:"brave"`
 	Tavily     TavilyConfig     `json:"tavily"`
 	DuckDuckGo DuckDuckGoConfig `json:"duckduckgo"`
@@ -1178,43 +1178,43 @@ func (c GatewayConfig) ToStandardGateway() config.GatewayConfig {
 
 func (c ToolsConfig) ToStandardTools() config.ToolsConfig {
 	brave := config.BraveConfig{
-		Enabled:    c.Web.Brave.Enabled,
-		MaxResults: c.Web.Brave.MaxResults,
+		Enabled:    c.WebSearch.Brave.Enabled,
+		MaxResults: c.WebSearch.Brave.MaxResults,
 	}
-	if c.Web.Brave.APIKey != "" {
-		brave.SetAPIKey(c.Web.Brave.APIKey)
+	if c.WebSearch.Brave.APIKey != "" {
+		brave.SetAPIKey(c.WebSearch.Brave.APIKey)
 	}
-	if len(c.Web.Brave.APIKeys) > 0 {
-		brave.SetAPIKeys(c.Web.Brave.APIKeys)
+	if len(c.WebSearch.Brave.APIKeys) > 0 {
+		brave.SetAPIKeys(c.WebSearch.Brave.APIKeys)
 	}
 
 	tavily := config.TavilyConfig{
-		Enabled:    c.Web.Tavily.Enabled,
-		BaseURL:    c.Web.Tavily.BaseURL,
-		MaxResults: c.Web.Tavily.MaxResults,
+		Enabled:    c.WebSearch.Tavily.Enabled,
+		BaseURL:    c.WebSearch.Tavily.BaseURL,
+		MaxResults: c.WebSearch.Tavily.MaxResults,
 	}
-	if c.Web.Tavily.APIKey != "" {
-		tavily.SetAPIKey(c.Web.Tavily.APIKey)
+	if c.WebSearch.Tavily.APIKey != "" {
+		tavily.SetAPIKey(c.WebSearch.Tavily.APIKey)
 	}
 
 	perplexity := config.PerplexityConfig{
-		Enabled:    c.Web.Perplexity.Enabled,
-		MaxResults: c.Web.Perplexity.MaxResults,
+		Enabled:    c.WebSearch.Perplexity.Enabled,
+		MaxResults: c.WebSearch.Perplexity.MaxResults,
 	}
-	if c.Web.Perplexity.APIKey != "" {
-		perplexity.SetAPIKey(c.Web.Perplexity.APIKey)
+	if c.WebSearch.Perplexity.APIKey != "" {
+		perplexity.SetAPIKey(c.WebSearch.Perplexity.APIKey)
 	}
 
 	return config.ToolsConfig{
-		Web: config.WebToolsConfig{
+		WebSearch: config.WebSearchToolsConfig{
 			Brave:  brave,
 			Tavily: tavily,
 			DuckDuckGo: config.DuckDuckGoConfig{
-				Enabled:    c.Web.DuckDuckGo.Enabled,
-				MaxResults: c.Web.DuckDuckGo.MaxResults,
+				Enabled:    c.WebSearch.DuckDuckGo.Enabled,
+				MaxResults: c.WebSearch.DuckDuckGo.MaxResults,
 			},
 			Perplexity: perplexity,
-			Proxy:      c.Web.Proxy,
+			Proxy:      c.WebSearch.Proxy,
 		},
 		Cron: config.CronToolsConfig{
 			ExecTimeoutMinutes: c.Cron.ExecTimeoutMinutes,

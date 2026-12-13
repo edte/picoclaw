@@ -116,7 +116,7 @@ Note: Sensitive fields are omitted because they're loaded from .security.yml
 	    }
 	  },
 	  "tools": {
-	    "web": {
+	    "web_search": {
 	      "brave": {
 	        "enabled": true
 	        // api_key is automatically loaded from .security.yml
@@ -351,7 +351,7 @@ Edit ~/.picoclaw/.security.yml and replace placeholders with your actual keys.
 Remove sensitive fields from ~/.picoclaw/config.json:
 - `api_key` fields from model_list entries
 - `token` fields from channels
-- `api_key` fields from tools.web
+- `api_key` fields from tools.web_search
 - `token`/`auth_token` fields from tools.skills
 
 ## Step 5: Set permissions
@@ -431,7 +431,7 @@ web:
 
 	{
 	  "tools": {
-	    "web": {
+	    "web_search": {
 	      "brave": {
 	        "enabled": true
 	      },
@@ -545,8 +545,8 @@ export PICOCLAW_CHANNELS_TELEGRAM_TOKEN="token-from-env"
 export PICOCLAW_CHANNELS_DISCORD_TOKEN="discord-token-from-env"
 
 # Web Tools
-export PICOCLAW_TOOLS_WEB_BRAVE_API_KEY="brave-key-from-env"
-export PICOCLAW_TOOLS_WEB_BAIDU_API_KEY="baidu-key-from-env"
+export PICOCLAW_TOOLS_WEB_SEARCH_BRAVE_API_KEY="brave-key-from-env"
+export PICOCLAW_TOOLS_WEB_SEARCH_BAIDU_API_KEY="baidu-key-from-env"
 
 # Skills
 export PICOCLAW_TOOLS_SKILLS_GITHUB_TOKEN="github-token-from-env"

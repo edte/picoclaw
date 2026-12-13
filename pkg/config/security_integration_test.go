@@ -62,7 +62,7 @@ func TestSecurityConfigIntegration(t *testing.T) {
     }
   },
   "tools": {
-    "web": {
+    "web_search": {
       "brave": {
         "enabled": true,
         "api_keys": ["BSA-from-config-json-direct"]
@@ -118,7 +118,7 @@ skills:
 		assert.Equal(t, "sk-from-security-yml", cfg.ModelList[0].APIKeys[0].String())
 
 		// Verify web tool API key from config.json takes precedence
-		assert.Equal(t, "BSA-from-config-json-direct", cfg.Tools.Web.Brave.APIKey())
+		assert.Equal(t, "BSA-from-config-json-direct", cfg.Tools.WebSearch.Brave.APIKey())
 
 		// Verify skills token is resolved
 		assert.Equal(t, "ghp-from-security-yml", cfg.Tools.Skills.Github.Token.String())
@@ -264,7 +264,7 @@ func TestAllSecurityKeysAccessible(t *testing.T) {
     }
   },
   "tools": {
-    "web": {
+    "web_search": {
       "brave": {
         "enabled": true
       },
@@ -328,7 +328,7 @@ channels:
   qq:
     app_secret: "qq_test_app_secret"
 
-web:
+web_search:
   brave:
     api_keys:
       - "file://brave_api_key.txt"
@@ -457,21 +457,21 @@ skills:
 		t.Logf("QQ AppSecret(): %s", secureStr(qqSec.(*QQSettings).AppSecret))
 
 		// Verify Web tool API keys
-		assert.Equal(t, "BSA-brave-from-file-67890", cfg.Tools.Web.Brave.APIKey())
-		t.Logf("Brave APIKey(): %s", cfg.Tools.Web.Brave.APIKey())
+		assert.Equal(t, "BSA-brave-from-file-67890", cfg.Tools.WebSearch.Brave.APIKey())
+		t.Logf("Brave APIKey(): %s", cfg.Tools.WebSearch.Brave.APIKey())
 
-		assert.Equal(t, "tvly-tavily-from-file-11111", cfg.Tools.Web.Tavily.APIKey())
-		t.Logf("Tavily APIKey(): %s", cfg.Tools.Web.Tavily.APIKey())
+		assert.Equal(t, "tvly-tavily-from-file-11111", cfg.Tools.WebSearch.Tavily.APIKey())
+		t.Logf("Tavily APIKey(): %s", cfg.Tools.WebSearch.Tavily.APIKey())
 
-		assert.Equal(t, "pplx-perplexity-from-file-22222", cfg.Tools.Web.Perplexity.APIKey())
-		t.Logf("Perplexity APIKey(): %s", cfg.Tools.Web.Perplexity.APIKey())
+		assert.Equal(t, "pplx-perplexity-from-file-22222", cfg.Tools.WebSearch.Perplexity.APIKey())
+		t.Logf("Perplexity APIKey(): %s", cfg.Tools.WebSearch.Perplexity.APIKey())
 
-		assert.Equal(t, "kagi-from-file-33333", cfg.Tools.Web.Kagi.APIKey())
-		t.Logf("Kagi APIKey(): %s", cfg.Tools.Web.Kagi.APIKey())
+		assert.Equal(t, "kagi-from-file-33333", cfg.Tools.WebSearch.Kagi.APIKey())
+		t.Logf("Kagi APIKey(): %s", cfg.Tools.WebSearch.Kagi.APIKey())
 
 		// GLM Search - Note: GLM uses SetAPIKey (lowercase) internally
-		t.Logf("GLMSearch APIKey(): %s", cfg.Tools.Web.GLMSearch.APIKey.String())
-		assert.Equal(t, "glm-test-glm-search-key", cfg.Tools.Web.GLMSearch.APIKey.String())
+		t.Logf("GLMSearch APIKey(): %s", cfg.Tools.WebSearch.GLMSearch.APIKey.String())
+		assert.Equal(t, "glm-test-glm-search-key", cfg.Tools.WebSearch.GLMSearch.APIKey.String())
 
 		// Verify Skills tokens
 		assert.Equal(t, "ghp-github-from-file-abc123", cfg.Tools.Skills.Github.Token.String())

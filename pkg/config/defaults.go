@@ -324,7 +324,7 @@ func DefaultConfig() *Config {
 				MaxAge:   30,
 				Interval: 5,
 			},
-			Web: WebToolsConfig{
+			WebSearch: WebSearchToolsConfig{
 				ToolConfig: ToolConfig{
 					Enabled: true,
 				},

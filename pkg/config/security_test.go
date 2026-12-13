@@ -25,7 +25,7 @@ func TestSecurityConfig(t *testing.T) {
 		assert.NotNil(t, sec)
 		assert.Empty(t, sec.ModelList)
 		assert.NotNil(t, sec.Channels)
-		assert.NotNil(t, sec.Tools.Web)
+		assert.NotNil(t, sec.Tools.WebSearch)
 		assert.NotNil(t, sec.Tools.Skills)
 	})
 }
@@ -91,7 +91,7 @@ func TestSaveAndLoadSecurityConfig(t *testing.T) {
 			},
 		},
 		Tools: ToolsConfig{
-			Web: WebToolsConfig{
+			WebSearch: WebSearchToolsConfig{
 				Brave: BraveConfig{
 					Enabled: true,
 					APIKeys: SecureStrings{NewSecureString("brave_key")},
@@ -207,7 +207,7 @@ model_list:
   model2:0:
     api_keys:
       - model2_key
-web:
+web_search:
   brave:
     api_keys:
       - brave_key
@@ -226,13 +226,13 @@ skills:
 		require.NoError(t, err)
 
 		t.Logf("%+v", cfg)
-		t.Logf("%+v", cfg.Tools.Web.Brave.APIKeys)
+		t.Logf("%+v", cfg.Tools.WebSearch.Brave.APIKeys)
 		t.Logf("%+v", cfg.Tools.Skills.Github.Token)
 		require.EqualValues(t, 2, len(cfg.ModelList))
 		assert.Equal(t, "key1", cfg.ModelList[0].APIKeys[0].String())
 		assert.Equal(t, "key2", cfg.ModelList[0].APIKeys[1].String())
 		assert.Equal(t, "model2_key", cfg.ModelList[1].APIKeys[0].String())
-		assert.EqualValues(t, original.Tools.Web.Brave.APIKeys, cfg.Tools.Web.Brave.APIKeys)
+		assert.EqualValues(t, original.Tools.WebSearch.Brave.APIKeys, cfg.Tools.WebSearch.Brave.APIKeys)
 	})
 
 	t.Run("test for env overwrite", func(t *testing.T) {
@@ -255,7 +255,7 @@ skills:
 		}
 
 		t.Setenv("PICOCLAW_CHANNELS_QQ_APP_SECRET", "qq_app_secret_env")
-		t.Setenv("PICOCLAW_TOOLS_WEB_BRAVE_API_KEYS", "brave_key_env,abc")
+		t.Setenv("PICOCLAW_TOOLS_WEB_SEARCH_BRAVE_API_KEYS", "brave_key_env,abc")
 
 		require.NoError(t, env.Parse(envCfg))
 		// Channel env overrides need explicit handling since ChannelsConfig is map-based
@@ -266,7 +266,7 @@ skills:
 		require.NoError(t, err)
 		qqCfg := decoded.(*QQSettings)
 		assert.Equal(t, "qq_app_secret_env", qqCfg.AppSecret.raw)
-		assert.Equal(t, "brave_key_env", envCfg.Tools.Web.Brave.APIKeys[0].raw)
-		assert.Equal(t, "abc", envCfg.Tools.Web.Brave.APIKeys[1].raw)
+		assert.Equal(t, "brave_key_env", envCfg.Tools.WebSearch.Brave.APIKeys[0].raw)
+		assert.Equal(t, "abc", envCfg.Tools.WebSearch.Brave.APIKeys[1].raw)
 	})
 }

@@ -1796,8 +1796,8 @@ func TestGatewayStatusRequiresRestartAfterWebSearchConfigChange(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Agents.Defaults.ModelName = cfg.ModelList[0].ModelName
 	cfg.ModelList[0].SetAPIKey("test-key")
-	cfg.Tools.Web.Enabled = true
-	cfg.Tools.Web.Provider = "sogou"
+	cfg.Tools.WebSearch.Enabled = true
+	cfg.Tools.WebSearch.Provider = "sogou"
 	if err := config.SaveConfig(configPath, cfg); err != nil {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
@@ -1823,7 +1823,7 @@ func TestGatewayStatusRequiresRestartAfterWebSearchConfigChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	updatedCfg.Tools.Web.Provider = "duckduckgo"
+	updatedCfg.Tools.WebSearch.Provider = "duckduckgo"
 	if err := config.SaveConfig(configPath, updatedCfg); err != nil {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}

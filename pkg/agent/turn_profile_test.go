@@ -761,7 +761,7 @@ func TestTurnProfile_ToolsCustomFiltersProviderToolsAndHookAdditions(t *testing.
 func TestTurnProfile_ToolsOffDisablesProviderAndNativeSearchTools(t *testing.T) {
 	cfg := &config.Config{
 		Tools: config.ToolsConfig{
-			Web: config.WebToolsConfig{
+			WebSearch: config.WebSearchToolsConfig{
 				ToolConfig:   config.ToolConfig{Enabled: true},
 				PreferNative: true,
 			},
@@ -886,7 +886,7 @@ func TestTurnProfile_ToolsCustomMissingToolSuppressesToolUsePromptRule(t *testin
 func TestTurnProfile_ToolsCustomAllowsNativeWebSearch(t *testing.T) {
 	cfg := &config.Config{
 		Tools: config.ToolsConfig{
-			Web: config.WebToolsConfig{
+			WebSearch: config.WebSearchToolsConfig{
 				ToolConfig:   config.ToolConfig{Enabled: true},
 				PreferNative: true,
 			},
@@ -931,7 +931,7 @@ func TestTurnProfile_ToolsCustomAllowsNativeWebSearch(t *testing.T) {
 func TestTurnProfile_SystemPromptOffAddsToolFallbackForNativeWebSearch(t *testing.T) {
 	cfg := &config.Config{
 		Tools: config.ToolsConfig{
-			Web: config.WebToolsConfig{
+			WebSearch: config.WebSearchToolsConfig{
 				ToolConfig:   config.ToolConfig{Enabled: true},
 				PreferNative: true,
 			},
@@ -981,7 +981,7 @@ func TestTurnProfile_SystemPromptOffAddsToolFallbackForNativeWebSearch(t *testin
 func TestTurnProfile_BeforeLLMHookCannotReenableNativeSearchWhenToolsOff(t *testing.T) {
 	cfg := &config.Config{
 		Tools: config.ToolsConfig{
-			Web: config.WebToolsConfig{
+			WebSearch: config.WebSearchToolsConfig{
 				ToolConfig:   config.ToolConfig{Enabled: true},
 				PreferNative: true,
 			},
@@ -1028,7 +1028,7 @@ func TestTurnProfile_BeforeLLMHookCannotReenableNativeSearchWhenCustomToolsResol
 ) {
 	cfg := &config.Config{
 		Tools: config.ToolsConfig{
-			Web: config.WebToolsConfig{
+			WebSearch: config.WebSearchToolsConfig{
 				ToolConfig:   config.ToolConfig{Enabled: true},
 				PreferNative: true,
 			},

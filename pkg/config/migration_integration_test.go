@@ -43,7 +43,7 @@ func TestMigration_Integration_LegacyConfigWithoutWorkspace(t *testing.T) {
 			"port": 18790
 		},
 		"tools": {
-			"web": {
+			"web_search": {
 				"enabled": true
 			}
 		},
@@ -142,7 +142,7 @@ func TestMigration_Integration_LegacyConfigWithWorkspace(t *testing.T) {
 			"port": 8080
 		},
 		"tools": {
-			"web": {
+			"web_search": {
 				"enabled": false
 			}
 		},
@@ -226,7 +226,7 @@ func TestMigration_Integration_PreservesAllAgentsFields(t *testing.T) {
 			"port": 18790
 		},
 		"tools": {
-			"web": {"enabled": true}
+			"web_search": {"enabled": true}
 		},
 		"heartbeat": {
 			"enabled": true,
@@ -342,7 +342,7 @@ func TestMigration_Integration_ChannelsConfigMigrated(t *testing.T) {
 			"port": 18790
 		},
 		"tools": {
-			"web": {"enabled": true}
+			"web_search": {"enabled": true}
 		},
 		"heartbeat": {
 			"enabled": true,
@@ -406,7 +406,7 @@ func TestMigration_Integration_RoundTrip_SerializeAndLoad(t *testing.T) {
 			"port": 18790
 		},
 		"tools": {
-			"web": {"enabled": true}
+			"web_search": {"enabled": true}
 		},
 		"heartbeat": {
 			"enabled": true,
@@ -480,7 +480,7 @@ func TestMigration_Integration_EmptyAgentsDefaults(t *testing.T) {
 			"port": 18790
 		},
 		"tools": {
-			"web": {"enabled": true}
+			"web_search": {"enabled": true}
 		},
 		"heartbeat": {
 			"enabled": true,
@@ -539,7 +539,7 @@ func TestMigration_Integration_ModelNameField(t *testing.T) {
 			"port": 18790
 		},
 		"tools": {
-			"web": {"enabled": true}
+			"web_search": {"enabled": true}
 		},
 		"heartbeat": {
 			"enabled": true,
@@ -610,7 +610,7 @@ func TestMigration_PreservesExistingSecurityConfig(t *testing.T) {
 			"port": 18790
 		},
 		"tools": {
-			"web": {"enabled": true}
+			"web_search": {"enabled": true}
 		},
 		"heartbeat": {
 			"enabled": true,
@@ -631,7 +631,7 @@ channels:
     token: existing-telegram-token-from-env
   discord:
     token: existing-discord-token-from-env
-web:
+web_search:
   brave:
     api_keys:
       - existing-brave-key
@@ -689,9 +689,9 @@ web:
 	}
 
 	// Brave API key should be preserved
-	if cfg.Tools.Web.Brave.APIKey() != "existing-brave-key" {
+	if cfg.Tools.WebSearch.Brave.APIKey() != "existing-brave-key" {
 		t.Errorf("Brave API key was overwritten: got %q, want %q",
-			cfg.Tools.Web.Brave.APIKey(), "existing-brave-key")
+			cfg.Tools.WebSearch.Brave.APIKey(), "existing-brave-key")
 	}
 
 	// Reload the security config from disk to verify it wasn't corrupted

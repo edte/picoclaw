@@ -318,7 +318,7 @@
   "tools": {
     "allow_read_paths": null,
     "allow_write_paths": null,
-    "web": {
+    "web_search": {
       "enabled": true,
       "prefer_native": true,
       "format": "plaintext",

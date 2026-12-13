@@ -1070,14 +1070,14 @@ func TestDefaultConfig_WebTools(t *testing.T) {
 	cfg := DefaultConfig()
 
 	// Verify web tools defaults
-	if cfg.Tools.Web.Brave.MaxResults != 5 {
-		t.Error("Expected Brave MaxResults 5, got ", cfg.Tools.Web.Brave.MaxResults)
+	if cfg.Tools.WebSearch.Brave.MaxResults != 5 {
+		t.Error("Expected Brave MaxResults 5, got ", cfg.Tools.WebSearch.Brave.MaxResults)
 	}
-	if len(cfg.Tools.Web.Brave.APIKeys) != 0 {
+	if len(cfg.Tools.WebSearch.Brave.APIKeys) != 0 {
 		t.Error("Brave API key should be empty by default")
 	}
-	if cfg.Tools.Web.DuckDuckGo.MaxResults != 5 {
-		t.Error("Expected DuckDuckGo MaxResults 5, got ", cfg.Tools.Web.DuckDuckGo.MaxResults)
+	if cfg.Tools.WebSearch.DuckDuckGo.MaxResults != 5 {
+		t.Error("Expected DuckDuckGo MaxResults 5, got ", cfg.Tools.WebSearch.DuckDuckGo.MaxResults)
 	}
 }
 
@@ -1292,15 +1292,15 @@ func TestConfig_Complete(t *testing.T) {
 
 func TestDefaultConfig_WebPreferNativeEnabled(t *testing.T) {
 	cfg := DefaultConfig()
-	if !cfg.Tools.Web.PreferNative {
-		t.Fatal("DefaultConfig().Tools.Web.PreferNative should be true")
+	if !cfg.Tools.WebSearch.PreferNative {
+		t.Fatal("DefaultConfig().Tools.WebSearch.PreferNative should be true")
 	}
 }
 
 func TestDefaultConfig_WebProviderIsAuto(t *testing.T) {
 	cfg := DefaultConfig()
-	if cfg.Tools.Web.Provider != "auto" {
-		t.Fatalf("DefaultConfig().Tools.Web.Provider = %q, want auto", cfg.Tools.Web.Provider)
+	if cfg.Tools.WebSearch.Provider != "auto" {
+		t.Fatalf("DefaultConfig().Tools.WebSearch.Provider = %q, want auto", cfg.Tools.WebSearch.Provider)
 	}
 }
 
@@ -1314,8 +1314,8 @@ func TestConfigExample_WebProviderIsAuto(t *testing.T) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatalf("Unmarshal(config.example.json) error: %v", err)
 	}
-	if cfg.Tools.Web.Provider != "auto" {
-		t.Fatalf("config.example.json tools.web.provider = %q, want auto", cfg.Tools.Web.Provider)
+	if cfg.Tools.WebSearch.Provider != "auto" {
+		t.Fatalf("config.example.json tools.web_search.provider = %q, want auto", cfg.Tools.WebSearch.Provider)
 	}
 }
 
@@ -1357,7 +1357,7 @@ func TestLoadConfig_ToolFeedbackDefaultsFalseWhenUnset(t *testing.T) {
 func TestLoadConfig_WebPreferNativeDefaultsTrueWhenUnset(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(configPath, []byte(`{"version":1,"tools":{"web":{"enabled":true}}}`), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte(`{"version":1,"tools":{"web_search": {"enabled":true}}}`), 0o600); err != nil {
 		t.Fatalf("WriteFile() error: %v", err)
 	}
 
@@ -1365,7 +1365,7 @@ func TestLoadConfig_WebPreferNativeDefaultsTrueWhenUnset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error: %v", err)
 	}
-	if !cfg.Tools.Web.PreferNative {
+	if !cfg.Tools.WebSearch.PreferNative {
 		t.Fatal("PreferNative should remain true when unset in config file")
 	}
 }
@@ -1373,7 +1373,7 @@ func TestLoadConfig_WebPreferNativeDefaultsTrueWhenUnset(t *testing.T) {
 func TestLoadConfig_WebPreferNativeCanBeDisabled(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(configPath, []byte(`{"tools":{"web":{"prefer_native":false}}}`), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte(`{"tools":{"web_search": {"prefer_native":false}}}`), 0o600); err != nil {
 		t.Fatalf("WriteFile() error: %v", err)
 	}
 
@@ -1381,7 +1381,7 @@ func TestLoadConfig_WebPreferNativeCanBeDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error: %v", err)
 	}
-	if cfg.Tools.Web.PreferNative {
+	if cfg.Tools.WebSearch.PreferNative {
 		t.Fatal("PreferNative should be false when disabled in config file")
 	}
 }
@@ -1412,7 +1412,7 @@ func TestLoadConfig_SyntaxErrorReportsLineAndColumn(t *testing.T) {
 func TestLoadConfig_TypeErrorReportsFieldPath(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	raw := "{\n  \"version\": 2,\n  \"tools\": {\n    \"web\": {\n      \"fetch_limit_bytes\": \"oops\"\n    }\n  }\n}\n"
+	raw := "{\n  \"version\": 2,\n  \"tools\": {\n    \"web_search\": {\n      \"fetch_limit_bytes\": \"oops\"\n    }\n  }\n}\n"
 	if err := os.WriteFile(configPath, []byte(raw), 0o600); err != nil {
 		t.Fatalf("WriteFile() error: %v", err)
 	}
@@ -1438,7 +1438,7 @@ func TestLoadConfig_TypeErrorReportsFieldPath(t *testing.T) {
 func TestLoadConfig_UnknownFieldsReportsExactPaths(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	raw := "{\n  \"version\": 2,\n  \"tools\": {\n    \"weeb\": {\n      \"enabled\": true\n    },\n    \"web\": {\n      \"fatch_limit_bytes\": 123\n    }\n  }\n}\n"
+	raw := "{\n  \"version\": 2,\n  \"tools\": {\n    \"weeb\": {\n      \"enabled\": true\n    },\n    \"web_search\": {\n      \"fatch_limit_bytes\": 123\n    }\n  }\n}\n"
 	if err := os.WriteFile(configPath, []byte(raw), 0o600); err != nil {
 		t.Fatalf("WriteFile() error: %v", err)
 	}
@@ -1447,7 +1447,7 @@ func TestLoadConfig_UnknownFieldsReportsExactPaths(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected unknown field error, got nil")
 	}
-	if !strings.Contains(err.Error(), "tools.weeb") || !strings.Contains(err.Error(), "tools.web.fatch_limit_bytes") {
+	if !strings.Contains(err.Error(), "tools.weeb") || !strings.Contains(err.Error(), "tools.web_search.fatch_limit_bytes") {
 		t.Fatalf("expected exact unknown field paths, got %q", err.Error())
 	}
 }
@@ -1642,7 +1642,7 @@ func TestLoadConfig_WebToolsProxy(t *testing.T) {
 	configJSON := `{
   "agents": {"defaults":{"workspace":"./workspace","model":"gpt4","max_tokens":8192,"max_tool_iterations":20}},
   "model_list": [{"model_name":"gpt4","model":"openai/gpt-5.4","api_key":"x"}],
-  "tools": {"web":{"proxy":"http://127.0.0.1:7890"}}
+  "tools": {"web_search": {"proxy":"http://127.0.0.1:7890"}}
 }`
 	if err := os.WriteFile(configPath, []byte(configJSON), 0o600); err != nil {
 		t.Fatalf("os.WriteFile() error: %v", err)
@@ -1652,8 +1652,8 @@ func TestLoadConfig_WebToolsProxy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error: %v", err)
 	}
-	if cfg.Tools.Web.Proxy != "http://127.0.0.1:7890" {
-		t.Fatalf("Tools.Web.Proxy = %q, want %q", cfg.Tools.Web.Proxy, "http://127.0.0.1:7890")
+	if cfg.Tools.WebSearch.Proxy != "http://127.0.0.1:7890" {
+		t.Fatalf("Tools.WebSearch.Proxy = %q, want %q", cfg.Tools.WebSearch.Proxy, "http://127.0.0.1:7890")
 	}
 }
 
@@ -2941,7 +2941,7 @@ func TestFilterSensitiveData_AllTokenTypes(t *testing.T) {
 			FilterSensitiveData: true,
 			FilterMinLength:     8,
 			// Web tool API keys
-			Web: WebToolsConfig{
+			WebSearch: WebSearchToolsConfig{
 				Brave: BraveConfig{APIKeys: SecureStrings{NewSecureString("brave-api-key")}},
 				Tavily: TavilyConfig{
 					APIKeys: SecureStrings{NewSecureString("tavily-api-key")},

@@ -424,10 +424,13 @@ func loadConfigMap(path string) (map[string]any, error) {
 	if err = yaml.Unmarshal(data, &m2); err != nil {
 		return nil, fmt.Errorf("failed to parse security config: %w", err)
 	}
-	if m2["web"] != nil || m2["skills"] != nil {
+	if m2["web"] != nil || m2["web_search"] != nil || m2["skills"] != nil {
 		m3 := make(map[string]any)
-		if m2["web"] != nil {
-			m3["web"] = m2["web"]
+		if m2["web_search"] != nil {
+			m3["web_search"] = m2["web_search"]
+			delete(m2, "web_search")
+		} else if m2["web"] != nil {
+			m3["web_search"] = m2["web"]
 			delete(m2, "web")
 		}
 		if m2["skills"] != nil {

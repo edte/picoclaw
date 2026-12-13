@@ -569,8 +569,8 @@ func TestPipeline_CallLLM_UsesNativeSearchWithoutClientWebSearchTool(t *testing.
 		t.Fatal("expected no client-side web_search tool to be registered")
 	}
 
-	al.cfg.Tools.Web.Enabled = true
-	al.cfg.Tools.Web.PreferNative = true
+	al.cfg.Tools.WebSearch.Enabled = true
+	al.cfg.Tools.WebSearch.PreferNative = true
 
 	pipeline := NewPipeline(al)
 	ts := newTurnState(agent, makeTestProcessOpts("test-session"), turnEventScope{
